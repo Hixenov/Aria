@@ -136,6 +136,48 @@ pub(super) fn custom_colours(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut S
     divider(ui);
 }
 
+/// The picture behind the pages: choose or remove it, how strongly it is veiled, and whether it
+/// is also behind the full-screen record.
+pub(super) fn background(ui: &mut Ui, ctx: &mut super::PageCtx<'_>, s: &mut Settings) {
+    let (tr, p) = (ctx.tr, ctx.palette);
+    let name = tr.tr("settings-background");
+    row(ui, &p, &name, |ui| {
+        if s.background.is_some() && ui.button(tr.tr("settings-background-remove")).clicked() {
+            s.background = None;
+        }
+        let choose = ui
+            .add_enabled(
+                ctx.paths_available,
+                Button::new(tr.tr("settings-background-choose")),
+            )
+            .accessible_name(&*name);
+        if choose.clicked() {
+            ctx.out.push(super::PageAction::ChooseBackground);
+        }
+    });
+    if s.background.is_some() {
+        let dim = tr.tr("settings-background-dim");
+        row(ui, &p, &dim, |ui| {
+            let mut percent = (s.background_dim * 100.0).round();
+            let slider = Slider::new(
+                &mut percent,
+                0.0..=(aria_core::settings::BACKGROUND_DIM_MAX * 100.0),
+            )
+            .step_by(5.0)
+            .suffix(" %");
+            if ui.add(slider).accessible_name(&*dim).changed() {
+                s.background_dim = percent / 100.0;
+            }
+        });
+        let full = tr.tr("settings-background-full-screen");
+        row(ui, &p, &full, |ui| {
+            let checkbox = eframe::egui::Checkbox::without_text(&mut s.background_full_screen);
+            ui.add(checkbox).accessible_name(&*full);
+        });
+    }
+    divider(ui);
+}
+
 /// The size of the whole interface, from 80 % to 150 %.
 pub(super) fn ui_scale(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
     let name = tr.tr("settings-ui-scale");

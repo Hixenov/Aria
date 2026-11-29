@@ -390,6 +390,10 @@ pub struct AriaApp {
     visualizer: Visualizer,
     /// The window a right click on the tray icon opens.
     tray_popup: crate::ui::tray_popup::TrayPopup,
+    /// The dialog for choosing a background picture.
+    image_picker: crate::folders::Picker<std::path::PathBuf>,
+    /// The background picture, decoded.
+    backdrop: crate::ui::backdrop::Backdrop,
     /// The lyrics of what plays.
     lyrics: LyricsWatch,
     /// Starting Aria again would show a hidden window. Where a tray may have no host to draw
@@ -508,6 +512,8 @@ impl AriaApp {
             panel_lyrics: false,
             visualizer: Visualizer::default(),
             tray_popup: crate::ui::tray_popup::TrayPopup::default(),
+            image_picker: crate::folders::Picker::new(crate::folders::pick_image_with_system),
+            backdrop: crate::ui::backdrop::Backdrop::default(),
             lyrics: LyricsWatch::default(),
             cannot_hide: false,
             can_relaunch,
@@ -598,6 +604,7 @@ impl AriaApp {
         self.collect_folder_failures(&ctx);
         self.collect_picked_folder();
         self.collect_picked_sounds();
+        self.collect_picked_background(&ctx);
         self.open_dropped(&ctx);
         self.handle_shortcuts(&ctx);
 
@@ -1655,6 +1662,16 @@ impl AriaApp {
         };
         let spotify = (self.spotify.active == ActivePlayer::Spotify)
             .then(|| self.spotify.playback.as_deref().unwrap_or(&idle));
+        let backdrop_file = self
+            .settings
+            .background_full_screen
+            .then(|| self.background_file())
+            .flatten();
+        let backdrop = self
+            .backdrop
+            .texture(ctx, backdrop_file.as_deref())
+            .cloned();
+        let backdrop_dim = self.settings.background_dim;
         let show_bars = self.settings.visualizer && self.spotify.active != ActivePlayer::Spotify;
         let lyrics_position = self.now_playing().map_or(0, |now| now.position_ms);
         let now_s = ctx.input(|input| input.time);
@@ -1668,6 +1685,7 @@ impl AriaApp {
             local: local.as_ref().map(|(id, path)| (*id, path.as_path())),
             spectrum: (show_bars && self.deps.scope.is_some())
                 .then_some(self.visualizer.levels.as_slice()),
+            backdrop: backdrop.as_ref().map(|texture| (texture, backdrop_dim)),
             lyrics: self
                 .settings
                 .vinyl_lyrics
@@ -1940,6 +1958,63 @@ impl AriaApp {
 
     /// Adds the sound files the user chose in the dialog, if some were chosen since the last
     /// frame.
+    /// The folder pictures of the user's own are copied into.
+    fn appearance_dir(&self) -> Option<std::path::PathBuf> {
+        self.deps
+            .paths
+            .as_ref()
+            .map(|paths| paths.data_dir.join("appearance"))
+    }
+
+    /// The background picture's file, if there is one.
+    fn background_file(&self) -> Option<std::path::PathBuf> {
+        let name = self.settings.background.as_ref()?;
+        Some(self.appearance_dir()?.join(name))
+    }
+
+    /// Copies a chosen picture into Aria's own folder, so it stays when the original moves,
+    /// and makes it the background. The picture it replaces is removed.
+    fn collect_picked_background(&mut self, ctx: &egui::Context) {
+        let Some(file) = self.image_picker.picked() else {
+            return;
+        };
+        let Some(dir) = self.appearance_dir() else {
+            return;
+        };
+        let extension = file
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .filter(|e| crate::ui::backdrop::EXTENSIONS.contains(&e.as_str()));
+        let Some(extension) = extension else {
+            self.notify(
+                ctx,
+                Notice::new(NoticeLevel::Error, "notice-background-failed"),
+            );
+            return;
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis());
+        let name = format!("background-{stamp}.{extension}");
+        let copied =
+            std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(&file, dir.join(&name)));
+        if let Err(error) = copied {
+            tracing::warn!(%error, "the background picture could not be copied");
+            self.notify(
+                ctx,
+                Notice::new(NoticeLevel::Error, "notice-background-failed"),
+            );
+            return;
+        }
+        if let Some(old) = self.background_file() {
+            let _ = std::fs::remove_file(old);
+        }
+        let mut settings = self.settings.clone();
+        settings.background = Some(name);
+        self.update_settings(ctx, settings);
+    }
+
     fn collect_picked_sounds(&mut self) {
         if let Some(files) = self.sound_picker.picked() {
             self.send(Command::AddSounds(files));
@@ -2030,6 +2105,9 @@ impl AriaApp {
     }
 
     fn show_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, palette: &Palette) {
+        let backdrop = self.background_file();
+        let dim = self.settings.background_dim;
+        let texture = self.backdrop.texture(ctx, backdrop.as_deref()).cloned();
         let mut actions = Vec::new();
         let mut page = PageCtx {
             tr: &self.localizer,
@@ -2055,6 +2133,12 @@ impl AriaApp {
             .fill(palette.bg)
             .inner_margin(Margin::symmetric(SPACE[4] as i8, SPACE[3] as i8));
         CentralPanel::default().frame(frame).show(ui, |ui| {
+            if let Some(texture) = &texture {
+                // The picture under the page, veiled so its text reads; the margin too.
+                let rect = ui.max_rect().expand2(egui::vec2(SPACE[4], SPACE[3]));
+                let veil = crate::ui::backdrop::veil(palette.bg, dim);
+                crate::ui::backdrop::paint(ui.painter(), rect, texture, veil);
+            }
             let main = UiBuilder::new().accessibility_role(Role::Main);
             ui.scope_builder(main, |ui| {
                 if let Some(answered) =
@@ -2166,6 +2250,11 @@ impl AriaApp {
                 self.open_name_dialog(NameFor::SpotifyPlaylist);
             }
             PageAction::AddSounds => self.pick_sounds(ctx),
+            PageAction::ChooseBackground => {
+                if let Err(err) = self.image_picker.start(ctx) {
+                    tracing::warn!(%err, "could not open the picture dialog");
+                }
+            }
             PageAction::AskSoundName(id) => self.open_name_dialog(NameFor::Sound(id)),
             PageAction::SetSoundVolume { id, volume } => {
                 self.send(Command::SetSoundVolume { id, volume });
@@ -3547,6 +3636,66 @@ mod tests {
             "the dialog stayed open"
         );
         assert!(!harness.state().modal_open());
+    }
+
+    mod background {
+        use super::*;
+
+        /// The picture the fake dialog picks.
+        fn picked() -> std::path::PathBuf {
+            std::env::temp_dir().join(format!("aria-test-backdrop-{}.png", std::process::id()))
+        }
+
+        fn app_in(dir: &std::path::Path) -> AriaApp {
+            let deps = AppDeps {
+                paths: Some(AppPaths {
+                    config_dir: dir.join("config"),
+                    data_dir: dir.join("data"),
+                    cache_dir: dir.join("cache"),
+                    log_dir: dir.join("logs"),
+                }),
+                ..AppDeps::none()
+            };
+            let mut app = AriaApp::new(
+                Settings::default(),
+                Localizer::new(Language::En).unwrap(),
+                deps,
+                vec![],
+            );
+            app.image_picker = crate::folders::Picker::new(|| Some(picked()));
+            app
+        }
+
+        fn choose(app: &mut AriaApp, ctx: &egui::Context) {
+            app.image_picker.start(ctx).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let before = app.settings.background.clone();
+            while app.settings.background == before && Instant::now() < deadline {
+                app.collect_picked_background(ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        #[test]
+        fn a_chosen_picture_is_copied_in_and_replaces_the_last_one() {
+            let dir = tempfile::tempdir().unwrap();
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))
+                .save(picked())
+                .unwrap();
+            let mut app = app_in(dir.path());
+            let ctx = egui::Context::default();
+            choose(&mut app, &ctx);
+            let first = app.background_file().expect("a background");
+            assert!(first.starts_with(dir.path().join("data").join("appearance")));
+            assert!(first.is_file(), "copied into Aria's folder");
+            std::thread::sleep(Duration::from_millis(3));
+            choose(&mut app, &ctx);
+            let second = app.background_file().expect("a background");
+            assert_ne!(first, second);
+            assert!(second.is_file());
+            assert!(!first.exists(), "the one it replaced is gone");
+            let _ = std::fs::remove_file(picked());
+        }
     }
 
     mod visualizer {

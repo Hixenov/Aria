@@ -290,6 +290,15 @@ pub(crate) fn save_playlist_file_with_system(name: &str) -> Option<PathBuf> {
 /// Shows the system's file dialog for sounds, and waits for it on this thread. It lists the
 /// files the library scan accepts. Its filter is named by those extensions, so it needs no
 /// translation.
+/// The system's dialog for one picture (since 0.5.7).
+pub(crate) fn pick_image_with_system() -> Option<PathBuf> {
+    let extensions = crate::ui::backdrop::EXTENSIONS;
+    let dialog = rfd::AsyncFileDialog::new()
+        .add_filter(extensions.join(", "), &extensions)
+        .pick_file();
+    pollster::block_on(dialog).map(|handle| handle.path().to_path_buf())
+}
+
 fn pick_sounds_with_system() -> Option<Vec<PathBuf>> {
     let filter = SUPPORTED_EXTENSIONS.join(", ");
     let dialog = rfd::AsyncFileDialog::new()

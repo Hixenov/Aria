@@ -1,5 +1,6 @@
 //! User interface modules.
 
+pub mod backdrop;
 pub mod layout;
 pub mod mini;
 pub mod now_shown;

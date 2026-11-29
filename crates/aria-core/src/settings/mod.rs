@@ -409,6 +409,15 @@ fn lenient_vinyl_lyrics<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Erro
     lenient(d, true)
 }
 
+/// How strongly the picture behind the pages is veiled by default, and at most.
+pub const BACKGROUND_DIM_DEFAULT: f32 = 0.7;
+pub const BACKGROUND_DIM_MAX: f32 = 0.95;
+
+/// [`lenient`] for [`Settings::background_dim`].
+fn lenient_background_dim<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    lenient(d, BACKGROUND_DIM_DEFAULT)
+}
+
 /// The smallest and largest interface size.
 pub const UI_SCALE_MIN: f32 = 0.8;
 pub const UI_SCALE_MAX: f32 = 1.5;
@@ -601,6 +610,16 @@ pub struct Settings {
     /// `UI_SCALE_MIN..=UI_SCALE_MAX`.
     #[serde(deserialize_with = "lenient_ui_scale")]
     pub ui_scale: f32,
+    /// A picture of the user's own behind the pages: a file name in Aria's `appearance`
+    /// data folder (since 0.5.7).
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub background: Option<String>,
+    /// How strongly the scheme's background veils the picture, 0 to [`BACKGROUND_DIM_MAX`].
+    #[serde(deserialize_with = "lenient_background_dim")]
+    pub background_dim: f32,
+    /// Whether the picture is also behind the full-screen record.
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub background_full_screen: bool,
     /// Accent override for the dark theme.
     #[serde(deserialize_with = "lenient_rgb")]
     pub accent_dark: Option<Rgb>,
@@ -784,6 +803,9 @@ impl Default for Settings {
             user_schemes: Vec::new(),
             user_scheme: 0,
             ui_scale: 1.0,
+            background: None,
+            background_dim: BACKGROUND_DIM_DEFAULT,
+            background_full_screen: false,
         }
     }
 }
@@ -828,6 +850,15 @@ impl Settings {
                 self.scheme = Scheme::Teal;
             }
         }
+        self.background_dim = if self.background_dim.is_finite() {
+            self.background_dim.clamp(0.0, BACKGROUND_DIM_MAX)
+        } else {
+            BACKGROUND_DIM_DEFAULT
+        };
+        // Only a plain file name, never a path out of the folder.
+        self.background = self.background.take().filter(|name| {
+            !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
+        });
         self.ui_scale = if self.ui_scale.is_finite() {
             self.ui_scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX)
         } else {
@@ -1018,6 +1049,27 @@ mod tests {
             long.user_schemes[0].name.chars().count(),
             USER_SCHEME_NAME_MAX
         );
+    }
+
+    #[test]
+    fn the_background_is_a_plain_file_name_and_its_dim_is_kept_in_range() {
+        let s = Settings::default();
+        assert_eq!(s.background, None);
+        assert_eq!(s.background_dim, BACKGROUND_DIM_DEFAULT);
+        let odd = Settings {
+            background: Some("../../secret.png".to_owned()),
+            background_dim: 5.0,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(odd.background, None);
+        assert_eq!(odd.background_dim, BACKGROUND_DIM_MAX);
+        let fine = Settings {
+            background: Some("background-1.png".to_owned()),
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(fine.background.as_deref(), Some("background-1.png"));
     }
 
     #[test]

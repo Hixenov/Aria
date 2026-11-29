@@ -224,7 +224,13 @@ fn category_buttons(ui: &mut Ui, tr: &Localizer, category: &mut Category) {
 fn category_cards(ui: &mut Ui, ctx: &mut PageCtx<'_>, s: &mut Settings, category: Category) {
     match category {
         Category::General => general(ui, ctx.tr, &ctx.palette, s),
-        Category::Appearance => appearance(ui, ctx.tr, &ctx.palette, s),
+        Category::Appearance => {
+            appearance(ui, ctx.tr, &ctx.palette, s);
+            let (palette, title) = (ctx.palette, ctx.tr.tr("settings-background"));
+            group(ui, &palette, &title, |ui| {
+                appearance::background(ui, ctx, s)
+            });
+        }
         Category::Playback => playback::show(ui, ctx, s),
         Category::Equalizer => equalizer::show(ui, ctx.tr, &ctx.palette, s),
         Category::Lyrics => lyrics(ui, ctx.tr, &ctx.palette, s),

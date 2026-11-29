@@ -65,6 +65,9 @@ pub struct VinylInput<'a> {
     pub spectrum: Option<&'a [f32]>,
     /// The lyrics to show beside the record; `None` while they are hidden.
     pub lyrics: Option<lyrics::VinylLyrics<'a>>,
+    /// The user's background picture and how strongly it is veiled, when it goes behind the
+    /// record too.
+    pub backdrop: Option<(&'a TextureHandle, f32)>,
 }
 
 #[derive(Default)]
@@ -200,6 +203,10 @@ impl VinylMode {
         let mut player = Vec::new();
         ui.painter()
             .rect_filled(screen, 0.0, background(&p, input.dark));
+        if let Some((texture, dim)) = input.backdrop {
+            let veil = crate::ui::backdrop::veil(background(&p, input.dark), dim);
+            crate::ui::backdrop::paint(ui.painter(), screen, texture, veil);
+        }
         if let Some(levels) = input.spectrum {
             draw_spectrum(ui.painter(), screen, levels, bar.palette.accent, input.dark);
         }

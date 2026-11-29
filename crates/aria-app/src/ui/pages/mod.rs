@@ -80,6 +80,8 @@ pub struct PageCtx<'a> {
 /// A request from a page to the app.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PageAction {
+    /// Choose a picture for the background (since 0.5.7).
+    ChooseBackground,
     /// For the update checker: check now, or install what was downloaded.
     Update(UpdateRequest),
     /// Apply and save these settings.
