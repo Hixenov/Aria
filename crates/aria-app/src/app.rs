@@ -1238,7 +1238,7 @@ impl AriaApp {
                 QueueAction::Move { from, to } => Command::MoveInQueue { from, to },
                 QueueAction::Clear => Command::ClearQueue,
                 QueueAction::Shuffle => Command::ShuffleQueue,
-                QueueAction::Play(at) => Command::JumpInQueue(at),
+                QueueAction::Play { at, track } => Command::JumpInQueue { at, track },
             });
         }
     }

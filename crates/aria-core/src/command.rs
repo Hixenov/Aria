@@ -71,10 +71,11 @@ pub enum Command {
     ClearQueue,
     /// Put the user queue in a random order (since 0.5.5).
     ShuffleQueue,
-    /// Play the upcoming track at this index of [`PlayerView::upcoming`] now (since 0.5.5).
+    /// Play the upcoming track at `at` of [`PlayerView::upcoming`] now, if it is still `track`
+    /// there: the queue may have moved since the view was drawn (since 0.5.5).
     ///
     /// [`PlayerView::upcoming`]: crate::playback_service::PlayerView::upcoming
-    JumpInQueue(usize),
+    JumpInQueue { at: usize, track: TrackId },
     /// Mark or unmark a track as a favorite.
     SetFavorite {
         /// The track.

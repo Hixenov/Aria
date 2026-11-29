@@ -362,6 +362,9 @@ impl Queue {
 
     /// Puts the user queue in a random order (since 0.5.5).
     pub fn shuffle_user(&mut self) {
+        if self.user.len() < 2 {
+            return;
+        }
         self.seed = derive_seed(self.seed);
         shuffle_in_place(&mut self.user, self.seed);
     }

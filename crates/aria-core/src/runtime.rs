@@ -669,7 +669,11 @@ impl Worker {
                         self.sync_cadence();
                     }
                     // Starting a local track takes the bar back from Spotify, and pauses it.
-                    Some(command @ (Command::PlayContext { .. } | Command::OpenPaths(_))) => {
+                    Some(
+                        command @ (Command::PlayContext { .. }
+                        | Command::OpenPaths(_)
+                        | Command::JumpInQueue { .. }),
+                    ) => {
                         if self.spotify_playing {
                             self.to_spotify(SpotifyRequest::Pause);
                         }
@@ -3010,6 +3014,37 @@ music/two.flac
                 0,
                 "never a toggle"
             );
+            assert!(handle.shutdown(LIBRARY_MAX));
+        }
+
+        #[test]
+        fn playing_from_the_queue_pauses_spotify_and_shows_local() {
+            let fake = fake(Reply::fixture(200, "player"));
+            let handle = backend_until(&fake, Settings::default(), shows(ActivePlayer::Spotify));
+            handle.send(Command::OpenPaths(vec![tone(), tone()]));
+            let next = std::cell::Cell::new(None);
+            drain_until_within(&handle, LIBRARY_MAX, |events| {
+                for event in events {
+                    if let Event::Player(view) = event
+                        && let Some(up) = view.upcoming.first()
+                    {
+                        next.set(Some(up.track));
+                    }
+                }
+                next.get().is_some()
+            });
+            let pauses = count(&fake, "PUT", "/v1/me/player/pause");
+            handle.send(album());
+            drain_until(&handle, shows(ActivePlayer::Spotify));
+            let Some(track) = next.get() else {
+                panic!("no upcoming track");
+            };
+            handle.send(Command::JumpInQueue { at: 0, track });
+            drain_until_within(&handle, LIBRARY_MAX, shows(ActivePlayer::Local));
+            assert!(wait_until(
+                || count(&fake, "PUT", "/v1/me/player/pause") > pauses,
+                MAX
+            ));
             assert!(handle.shutdown(LIBRARY_MAX));
         }
 

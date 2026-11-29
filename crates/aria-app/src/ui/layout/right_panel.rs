@@ -49,8 +49,8 @@ pub enum QueueAction {
     Clear,
     /// Put the user queue in a random order.
     Shuffle,
-    /// Play the upcoming track at this index of the player's upcoming list now.
-    Play(usize),
+    /// Play the upcoming `track` at `at` of the player's upcoming list now.
+    Play { at: usize, track: TrackId },
 }
 
 /// Everything the panel draws from.
@@ -95,10 +95,11 @@ pub fn show(
         .frame(surface_frame(p, SPACE[3]))
         .show_collapsible(ui, &mut expanded, |ui| {
             let rows = rows(queue.view);
-            let has_user = rows
+            let user_count = rows
                 .iter()
-                .any(|row| matches!(row, Row::Next { user: Some(_), .. }));
-            title(ui, tr, p, has_user, &mut actions);
+                .filter(|row| matches!(row, Row::Next { user: Some(_), .. }))
+                .count();
+            title(ui, tr, p, user_count, &mut actions);
             if rows.is_empty() {
                 empty_state(ui, icons::QUEUE, &tr.tr("empty-right-panel"), "", p);
             } else {
@@ -149,7 +150,7 @@ fn drop_action(from: usize, to: usize) -> Option<QueueAction> {
 }
 
 /// The panel's title, with the button that empties the user queue when it has anything.
-fn title(ui: &mut Ui, tr: &Localizer, p: &Palette, has_user: bool, out: &mut Vec<QueueAction>) {
+fn title(ui: &mut Ui, tr: &Localizer, p: &Palette, user_count: usize, out: &mut Vec<QueueAction>) {
     // A row as tall as a page heading, so the two titles line up.
     let row = vec2(
         ui.available_width(),
@@ -161,15 +162,19 @@ fn title(ui: &mut Ui, tr: &Localizer, p: &Palette, has_user: bool, out: &mut Vec
             .font(font)
             .color(p.text);
         ui.add(Label::new(title).selectable(false).truncate());
-        if has_user {
+        if user_count > 0 {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let text = RichText::new(tr.tr("queue-clear")).color(p.accent);
                 if ui.add(Button::new(text).frame(false)).clicked() {
                     out.push(QueueAction::Clear);
                 }
-                let text = RichText::new(tr.tr("queue-shuffle")).color(p.accent);
-                if ui.add(Button::new(text).frame(false)).clicked() {
-                    out.push(QueueAction::Shuffle);
+                if user_count >= 2 {
+                    // Apart from Clear, which has no undo.
+                    ui.add_space(SPACE[3]);
+                    let text = RichText::new(tr.tr("queue-shuffle")).color(p.accent);
+                    if ui.add(Button::new(text).frame(false)).clicked() {
+                        out.push(QueueAction::Shuffle);
+                    }
                 }
             });
         }
@@ -196,6 +201,7 @@ fn list(
                     Row::Now(track) => {
                         let now = NowPlaying::track(*track, queue.snapshot, tr);
                         let place = Place {
+                            track: *track,
                             at: None,
                             user: None,
                         };
@@ -204,6 +210,7 @@ fn list(
                     Row::Next { track, at, user } => {
                         let now = NowPlaying::track(*track, queue.snapshot, tr);
                         let place = Place {
+                            track: *track,
                             at: Some(*at),
                             user: *user,
                         };
@@ -232,6 +239,7 @@ fn heading(ui: &mut Ui, p: &Palette, text: &str) {
 /// in the user queue for the user's own.
 #[derive(Clone, Copy)]
 struct Place {
+    track: TrackId,
     at: Option<usize>,
     user: Option<usize>,
 }
@@ -255,7 +263,7 @@ fn track_row(
     let Some(index) = place.user else {
         draw_body(&mut row, p, artwork, now, rect.size(), false);
         if let Some(at) = place.at {
-            play_on_double_click(ui, rect, at, now, out, tr);
+            play_on_double_click(ui, rect, (at, place.track), now, out, tr);
         }
         return;
     };
@@ -287,7 +295,7 @@ fn track_row(
     });
 
     if let Some(at) = place.at {
-        play_on_double_click(ui, body, at, now, out, tr);
+        play_on_double_click(ui, body, (at, place.track), now, out, tr);
     }
     if let Some(from) = reorder::drop_target(ui, p, rect, index) {
         out.extend(drop_action(from, index));
@@ -300,7 +308,7 @@ fn track_row(
 fn play_on_double_click(
     ui: &mut Ui,
     rect: Rect,
-    at: usize,
+    (at, track): (usize, TrackId),
     now: &NowPlaying,
     out: &mut Vec<QueueAction>,
     tr: &Localizer,
@@ -315,7 +323,7 @@ fn play_on_double_click(
     });
     let by_pointer = ui.input(|input| input.pointer.any_click());
     if response.double_clicked() || (response.clicked() && !by_pointer) {
-        out.push(QueueAction::Play(at));
+        out.push(QueueAction::Play { at, track });
     }
 }
 

@@ -734,7 +734,13 @@ fn a_double_click_plays_an_upcoming_track_at_once() {
     harness.step();
     harness.get_by_label(&label).click();
     harness.run();
-    assert_eq!(harness.state().actions, [QueueAction::Play(2)]);
+    assert_eq!(
+        harness.state().actions,
+        [QueueAction::Play {
+            at: 2,
+            track: TrackId(4)
+        }]
+    );
 }
 
 #[test]
@@ -744,7 +750,13 @@ fn a_user_row_plays_from_its_place_in_the_queue() {
         .get_by_label(&play_label("Song 3"))
         .click_accesskit();
     harness.run();
-    assert_eq!(harness.state().actions, [QueueAction::Play(1)]);
+    assert_eq!(
+        harness.state().actions,
+        [QueueAction::Play {
+            at: 1,
+            track: TrackId(3)
+        }]
+    );
 }
 
 #[test]
@@ -753,8 +765,11 @@ fn shuffle_is_offered_with_user_items() {
     harness.get_by_label(&en("queue-shuffle")).click();
     harness.run();
     assert_eq!(harness.state().actions, [QueueAction::Shuffle]);
-    let harness = panel_harness(Some(1), vec![up(4, false)]);
-    assert!(harness.query_by_label(&en("queue-shuffle")).is_none());
+    let harness = panel_harness(Some(1), vec![up(2, true), up(4, false)]);
+    assert!(
+        harness.query_by_label(&en("queue-shuffle")).is_none(),
+        "one of your own has nothing to shuffle"
+    );
 }
 
 #[test]

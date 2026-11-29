@@ -381,8 +381,16 @@ impl PlaybackService {
                 self.queue.shuffle_user();
                 self.queue_changed();
             }
-            Command::JumpInQueue(index) => {
-                if let Some(track) = self.queue.jump_to(index) {
+            Command::JumpInQueue { at, track } => {
+                // Only the track the user saw there: a queue that moved since plays nothing.
+                let there = self
+                    .queue
+                    .upcoming(at.saturating_add(1))
+                    .get(at)
+                    .map(|next| next.track);
+                if there == Some(track)
+                    && let Some(track) = self.queue.jump_to(at)
+                {
                     self.begin(track, true);
                 }
             }
@@ -2109,11 +2117,21 @@ mod tests {
         let music = Music::new().tone(300).tone(300).tone(300);
         let mut rig = Rig::with(&music);
         rig.play(&[1, 2, 3], 0);
-        rig.send(Command::JumpInQueue(1));
+        rig.send(Command::JumpInQueue { at: 1, track: t(3) });
         assert_eq!(rig.view().current, Some(t(3)));
         assert!(rig.view().playing);
-        rig.send(Command::JumpInQueue(5));
+        rig.send(Command::JumpInQueue { at: 5, track: t(1) });
         assert_eq!(rig.view().current, Some(t(3)), "past the end: nothing");
+    }
+
+    #[test]
+    fn a_jump_to_a_track_that_moved_plays_nothing() {
+        let music = Music::new().tone(300).tone(300).tone(300);
+        let mut rig = Rig::with(&music);
+        rig.play(&[1, 2, 3], 0);
+        // The panel showed track 3 at 0, but the queue has 2 there now.
+        rig.send(Command::JumpInQueue { at: 0, track: t(3) });
+        assert_eq!(rig.view().current, Some(t(1)));
     }
 
     // What follows the current track.

@@ -11,7 +11,7 @@ Checked with automated tests only; nobody has tried it in the real window yet. S
 
 ### Added
 
-- **Play a queued track now.** A double click on any upcoming track in the queue (the right panel) plays it at once. One of your own queued tracks leaves the queue and the rest of them stay ahead; a track from the list skips the list's tracks before it. Previous goes back to where you were. Screen readers reach it as "Play … now".
+- **Play a queued track now.** A double click on any upcoming track in the queue (the right panel) plays it at once. One of your own queued tracks leaves the queue and the rest of them stay ahead; a track from the list skips the list's tracks before it. Previous goes back to the track you jumped from. Screen readers reach it as "Play … now". It takes the player bar back from Spotify, which pauses, as starting any local track does; and if the queue moved between your click and its turn, nothing plays rather than the wrong track.
 - **Shuffle the queue.** "Shuffle", beside "Clear" over your own queued tracks, puts them in a random order. The list's own order (and its shuffle setting) is not touched.
 
 ### Changed
