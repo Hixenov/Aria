@@ -660,7 +660,9 @@ impl AriaApp {
     /// just allowed), and takes the answers in.
     fn run_lyrics(&mut self, ctx: &egui::Context) {
         let shown = !self.hidden && self.window_shown != Some(false);
-        if !(self.settings.right_panel_open && self.panel_lyrics && shown) {
+        let in_panel = self.settings.right_panel_open && self.panel_lyrics;
+        let in_full_screen = self.vinyl.is_open() && self.settings.vinyl_lyrics;
+        if !((in_panel || in_full_screen) && shown) {
             return;
         }
         let Some(deps) = &self.deps.lyrics else {
@@ -1567,6 +1569,13 @@ impl AriaApp {
             local: local.as_ref().map(|(id, path)| (*id, path.as_path())),
             spectrum: (show_bars && self.deps.scope.is_some())
                 .then_some(self.visualizer.levels.as_slice()),
+            lyrics: self
+                .settings
+                .vinyl_lyrics
+                .then_some(crate::ui::vinyl::lyrics::VinylLyrics {
+                    state: self.lyrics.state.as_ref(),
+                    position_ms,
+                }),
         };
         let actions = {
             let mut bar = PlayerBar {
@@ -1610,6 +1619,22 @@ impl AriaApp {
                     let mut settings = self.settings.clone();
                     settings.vinyl_rpm = rpm;
                     self.update_settings(ctx, settings);
+                }
+                VinylAction::ToggleLyrics => {
+                    let mut settings = self.settings.clone();
+                    settings.vinyl_lyrics = !settings.vinyl_lyrics;
+                    self.update_settings(ctx, settings);
+                }
+                VinylAction::Lyrics(click) => {
+                    use crate::ui::vinyl::lyrics::LyricsClick;
+                    self.lyrics_action(
+                        ctx,
+                        match click {
+                            LyricsClick::Seek(at_ms) => LyricsAction::Seek(at_ms),
+                            LyricsClick::AllowOnline => LyricsAction::AllowOnline,
+                            LyricsClick::Retry => LyricsAction::Retry,
+                        },
+                    );
                 }
             }
         }
@@ -5361,6 +5386,51 @@ mod tests {
         fn key(harness: &mut Harness<'_, AriaApp>, key: egui::Key, modifiers: egui::Modifiers) {
             harness.key_press_modifiers(modifiers, key);
             harness.run_steps(2);
+        }
+
+        fn with_lyrics(h: &mut Harness<'_, AriaApp>) {
+            use aria_core::lyrics_service::{LyricsSource, LyricsState};
+            let lines = ["First line", "Second line", "Third line"]
+                .iter()
+                .enumerate()
+                .map(|(index, text)| aria_lyrics::SyncedLine {
+                    at_ms: 1_000 * (index as u64 + 1),
+                    text: (*text).to_owned(),
+                })
+                .collect();
+            h.state_mut().lyrics.state = Some(LyricsState::Found(
+                aria_lyrics::Lyrics::Synced(lines),
+                LyricsSource::Local,
+            ));
+        }
+
+        #[test]
+        fn the_full_screen_record_shows_the_lyrics_and_a_line_seeks() {
+            let mut h = harness();
+            with_lyrics(&mut h);
+            key(&mut h, egui::Key::F11, egui::Modifiers::NONE);
+            assert!(h.state().vinyl_open());
+            assert!(h.query_by_label("Second line").is_some());
+            h.get_by_label("Third line").click();
+            h.run_steps(2);
+            assert_eq!(sent_like(h.state(), &Command::Seek(3_000)), 1);
+        }
+
+        #[test]
+        fn the_lyrics_button_in_full_screen_hides_them() {
+            let mut h = harness();
+            with_lyrics(&mut h);
+            key(&mut h, egui::Key::F11, egui::Modifiers::NONE);
+            // The full-screen one is the last: the main window's bar is drawn first.
+            let label = en("player-lyrics");
+            let buttons: Vec<_> = h.get_all_by_role_and_label(Role::Button, &label).collect();
+            let Some(button) = buttons.last() else {
+                panic!("no lyrics button");
+            };
+            button.click();
+            h.run_steps(2);
+            assert!(!h.state().settings.vinyl_lyrics);
+            assert!(h.query_by_label("Second line").is_none());
         }
 
         #[test]

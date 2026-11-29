@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-11-29 (lyrics in full screen)
+
+Asked for by the user. Checked with automated tests only; nobody has watched it on a real screen yet. See `docs/testing/0.5.3-manual-check.md`.
+
+### Added
+
+- **Lyrics in the full-screen record.** Beside the record, the synced lines glide up as the music plays: the current line large and lit in the middle, the ones before and after fading out. A click on a line plays from there. Plain lyrics scroll, and the column says when it is looking, when nothing was found, when a track is instrumental, or offers LRCLIB just as the right panel does.
+  - The lyrics button among the full-screen controls (top right, beside the record's colours) hides or shows them, and Aria remembers it.
+  - They come from the same places as the right panel's lyrics: the track's `.lrc` file, its tags, then LRCLIB only once you allow it.
+  - On a window too narrow for a column beside the record, they don't show.
+
+### Changed
+
+- Version 0.5.3. A new setting, `vinyl_lyrics` (on by default).
+
 ## [0.5.2] - 2026-11-29 (visualizer)
 
 Checked with automated tests only (the spectrum is measured on test tones, and the engine test checks the music reaches the visualizer); nobody has watched it yet. See `docs/testing/0.5.2-manual-check.md`.

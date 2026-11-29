@@ -8,6 +8,7 @@ pub mod cover;
 pub mod draw;
 pub mod finish;
 pub mod layout;
+pub mod lyrics;
 pub mod motion;
 
 use std::path::Path;
@@ -46,6 +47,10 @@ pub enum VinylAction {
     SetFinish(VinylFinish),
     /// Turn at this speed, in turns per minute.
     SetRpm(f32),
+    /// Show or hide the lyrics beside the record.
+    ToggleLyrics,
+    /// Something the lyrics column asked for.
+    Lyrics(lyrics::LyricsClick),
 }
 
 /// What the mode needs beside the player bar.
@@ -58,6 +63,8 @@ pub struct VinylInput<'a> {
     pub local: Option<(TrackId, &'a Path)>,
     /// The music's spectrum, each bar 0 to 1, to draw along the bottom; `None` draws none.
     pub spectrum: Option<&'a [f32]>,
+    /// The lyrics to show beside the record; `None` while they are hidden.
+    pub lyrics: Option<lyrics::VinylLyrics<'a>>,
 }
 
 #[derive(Default)]
@@ -235,6 +242,11 @@ impl VinylMode {
             ArmColours::for_theme(input.dark),
         );
         self.title_block(ui, &p, place.title, screen, &shown, bar);
+        if let (Some(rect), Some(words)) = (place.lyrics, input.lyrics.as_ref())
+            && let Some(click) = lyrics::show(ui, bar.tr, &p, rect, words)
+        {
+            out.push(VinylAction::Lyrics(click));
+        }
 
         // The controls show on pointer movement and fade after a while.
         let (pointer, pressed) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.any_pressed()));
@@ -339,6 +351,13 @@ impl VinylMode {
                         .clicked()
                     {
                         parts.out.push(VinylAction::Close);
+                    }
+                    let words = parts.bar.tr.tr("player-lyrics");
+                    let button = IconButton::new(icons::QUOTES, &words, &p)
+                        .size(40.0, 22.0)
+                        .selected(parts.input.lyrics.is_some());
+                    if ui.add(button).clicked() {
+                        parts.out.push(VinylAction::ToggleLyrics);
                     }
                     let name = parts.bar.tr.tr("vinyl-finish");
                     let button = IconButton::new(icons::PALETTE, &name, &p)

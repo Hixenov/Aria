@@ -11,6 +11,8 @@ pub const STRIP: f32 = 96.0;
 pub const ARTIST_BELOW: f32 = 32.0;
 /// The margin around the title.
 const MARGIN: f32 = 48.0;
+/// The narrowest the lyrics column may be.
+const LYRICS_MIN_WIDTH: f32 = 220.0;
 
 /// Where the volume goes in the control strip: at its right, centred in its height.
 pub fn volume_rect(strip: Rect) -> Rect {
@@ -31,6 +33,8 @@ pub struct Layout {
     pub arm_pivot: Pos2,
     /// The bottom left of the title block.
     pub title: Pos2,
+    /// Where the lyrics go, right of the record, when there is room for them.
+    pub lyrics: Option<Rect>,
 }
 
 pub fn layout(screen: Rect) -> Layout {
@@ -58,11 +62,19 @@ pub fn layout(screen: Rect) -> Layout {
     };
     let d = record.width();
     let arm_pivot = record.center() + vec2(0.4 * d, -0.4 * d);
+    // Past the record and its tonearm, down to the title's top.
+    let left = (record.right() + 0.03 * w).max(screen.left() + 0.5 * w);
+    let lyrics = Rect::from_min_max(
+        pos2(left, screen.top() + 0.1 * h),
+        pos2(screen.right() - MARGIN, title.y - 2.0 * ARTIST_BELOW),
+    );
+    let lyrics = (lyrics.width() >= LYRICS_MIN_WIDTH && lyrics.height() >= 120.0).then_some(lyrics);
     Layout {
         sleeve,
         record,
         arm_pivot,
         title,
+        lyrics,
     }
 }
 
@@ -91,6 +103,39 @@ mod tests {
             }
         }
         seen / all
+    }
+
+    #[test]
+    fn the_lyrics_sit_right_of_the_record_inside_the_screen() {
+        for (w, h) in [
+            (1920.0, 1080.0),
+            (1280.0, 720.0),
+            (2560.0, 1080.0),
+            (1366.0, 768.0),
+        ] {
+            let s = screen(w, h);
+            let place = layout(s);
+            let lyrics = place
+                .lyrics
+                .unwrap_or_else(|| panic!("no lyrics at {w}x{h}"));
+            assert!(s.contains_rect(lyrics), "{w}x{h}: {lyrics:?}");
+            assert!(
+                lyrics.left() >= place.record.right(),
+                "{w}x{h}: over the record"
+            );
+            assert!(lyrics.bottom() <= place.title.y, "{w}x{h}: over the title");
+        }
+    }
+
+    #[test]
+    fn a_narrow_screen_keeps_room_for_lyrics_or_shows_none() {
+        for (w, h) in [(900.0, 600.0), (1024.0, 1024.0), (800.0, 1280.0)] {
+            let s = screen(w, h);
+            if let Some(lyrics) = layout(s).lyrics {
+                assert!(s.contains_rect(lyrics));
+                assert!(lyrics.width() >= LYRICS_MIN_WIDTH);
+            }
+        }
     }
 
     #[test]

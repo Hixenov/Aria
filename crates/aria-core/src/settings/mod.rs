@@ -318,6 +318,11 @@ fn lenient_visualizer<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error>
     lenient(d, true)
 }
 
+/// [`lenient`] for [`Settings::vinyl_lyrics`]: anything odd shows them.
+fn lenient_vinyl_lyrics<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    lenient(d, true)
+}
+
 /// [`lenient`] for [`Settings::history_enabled`].
 fn lenient_history_enabled<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     lenient(d, HISTORY_ENABLED_DEFAULT)
@@ -615,6 +620,9 @@ pub struct Settings {
     /// Whether the full-screen record shows the music's spectrum along its bottom (since 0.5.2).
     #[serde(deserialize_with = "lenient_visualizer")]
     pub visualizer: bool,
+    /// Whether the full-screen record shows the lyrics beside it (since 0.5.3).
+    #[serde(deserialize_with = "lenient_vinyl_lyrics")]
+    pub vinyl_lyrics: bool,
 }
 
 impl Default for Settings {
@@ -663,6 +671,7 @@ impl Default for Settings {
             lyrics_online: false,
             equalizer: EqualizerSettings::default(),
             visualizer: true,
+            vinyl_lyrics: true,
         }
     }
 }
@@ -792,6 +801,13 @@ mod tests {
         assert!(!off.visualizer);
         let odd: Settings = toml::from_str("visualizer = 2").unwrap();
         assert!(odd.visualizer);
+    }
+
+    #[test]
+    fn full_screen_lyrics_default_on() {
+        assert!(Settings::default().vinyl_lyrics);
+        let off: Settings = toml::from_str("vinyl_lyrics = false").unwrap();
+        assert!(!off.vinyl_lyrics);
     }
 
     #[test]
