@@ -73,8 +73,8 @@ pub enum Scheme {
     Sunset,
     Rose,
     Graphite,
-    /// Every colour the user's own (since 0.5.6), from [`Settings::custom_dark`] and
-    /// [`Settings::custom_light`].
+    /// One of the user's own schemes (since 0.5.7): [`Settings::user_schemes`] at
+    /// [`Settings::user_scheme`].
     Custom,
 }
 
@@ -114,7 +114,22 @@ impl Scheme {
     }
 }
 
-/// Every colour of one theme, for [`Scheme::Custom`] (since 0.5.6).
+/// The most schemes of their own a user may keep, and the longest name one may have.
+pub const USER_SCHEMES_MAX: usize = 20;
+pub const USER_SCHEME_NAME_MAX: usize = 40;
+
+/// A colour scheme of the user's own (since 0.5.7): a name, and every colour of each theme.
+/// A theme not edited yet (`None`) is Teal's.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct UserScheme {
+    pub name: String,
+    #[serde(default)]
+    pub dark: Option<CustomColours>,
+    #[serde(default)]
+    pub light: Option<CustomColours>,
+}
+
+/// Every colour of one theme, for a [`UserScheme`] (since 0.5.7).
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CustomColours {
     /// The window's background.
@@ -576,12 +591,12 @@ pub struct Settings {
     /// The colour scheme (since 0.5.4).
     #[serde(deserialize_with = "lenient_or_default")]
     pub scheme: Scheme,
-    /// The custom scheme's dark colours; `None` until edited, which means Teal's (since 0.5.6).
+    /// The user's own colour schemes, at most [`USER_SCHEMES_MAX`] (since 0.5.7).
     #[serde(deserialize_with = "lenient_or_default")]
-    pub custom_dark: Option<CustomColours>,
-    /// The custom scheme's light colours, as [`Settings::custom_dark`].
+    pub user_schemes: Vec<UserScheme>,
+    /// Which of them is in use while the scheme is [`Scheme::Custom`].
     #[serde(deserialize_with = "lenient_or_default")]
-    pub custom_light: Option<CustomColours>,
+    pub user_scheme: usize,
     /// The size of the whole interface, 1.0 being Aria's own (since 0.5.6), within
     /// `UI_SCALE_MIN..=UI_SCALE_MAX`.
     #[serde(deserialize_with = "lenient_ui_scale")]
@@ -766,8 +781,8 @@ impl Default for Settings {
             visualizer: true,
             vinyl_lyrics: true,
             scheme: Scheme::Teal,
-            custom_dark: None,
-            custom_light: None,
+            user_schemes: Vec::new(),
+            user_scheme: 0,
             ui_scale: 1.0,
         }
     }
@@ -796,6 +811,23 @@ impl Settings {
         };
         self.mini_player = self.mini_player.sanitized();
         self.equalizer = self.equalizer.sanitized();
+        self.user_schemes.truncate(USER_SCHEMES_MAX);
+        for scheme in &mut self.user_schemes {
+            let name: String = scheme
+                .name
+                .trim()
+                .chars()
+                .take(USER_SCHEME_NAME_MAX)
+                .collect();
+            scheme.name = name;
+        }
+        if self.user_scheme >= self.user_schemes.len() {
+            self.user_scheme = 0;
+            if self.user_schemes.is_empty() && self.scheme == Scheme::Custom {
+                // A scheme of one's own that is gone: back to Aria's.
+                self.scheme = Scheme::Teal;
+            }
+        }
         self.ui_scale = if self.ui_scale.is_finite() {
             self.ui_scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX)
         } else {
@@ -934,25 +966,57 @@ mod tests {
             accent: rgb(255, 0, 128),
             danger: rgb(255, 0, 0),
         };
+        let mine = UserScheme {
+            name: "Night drive".to_owned(),
+            dark: Some(colours),
+            light: None,
+        };
         let s = Settings {
             scheme: Scheme::Custom,
-            custom_dark: Some(colours),
+            user_schemes: vec![mine.clone()],
+            user_scheme: 0,
             ui_scale: 1.25,
             ..Settings::default()
         };
         let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.scheme, Scheme::Custom);
-        assert_eq!(back.custom_dark, Some(colours));
-        assert_eq!(back.custom_light, None);
+        assert_eq!(back.user_schemes, vec![mine]);
         assert_eq!(back.ui_scale, 1.25);
         let odd: Settings = toml::from_str("ui_scale = 9.0").unwrap();
         assert_eq!(odd.sanitized().ui_scale, UI_SCALE_MAX);
         let odd: Settings = toml::from_str("ui_scale = \"big\"").unwrap();
         assert_eq!(odd.ui_scale, 1.0);
-        let broken: Settings = toml::from_str("[custom_dark]\nbg = \"#zz\"").unwrap();
+        let broken: Settings =
+            toml::from_str("[[user_schemes]]\nname = \"x\"\n[user_schemes.dark]\nbg = \"#zz\"")
+                .unwrap();
+        assert!(
+            broken.user_schemes.is_empty(),
+            "a broken list falls back to none"
+        );
+        // A chosen scheme that is gone falls back to Teal.
+        let gone = Settings {
+            scheme: Scheme::Custom,
+            user_scheme: 3,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!((gone.scheme, gone.user_scheme), (Scheme::Teal, 0));
+        let long = Settings {
+            user_schemes: vec![
+                UserScheme {
+                    name: format!("  {}  ", "n".repeat(80)),
+                    dark: None,
+                    light: None,
+                };
+                30
+            ],
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(long.user_schemes.len(), USER_SCHEMES_MAX);
         assert_eq!(
-            broken.custom_dark, None,
-            "a broken table falls back to the default"
+            long.user_schemes[0].name.chars().count(),
+            USER_SCHEME_NAME_MAX
         );
     }
 

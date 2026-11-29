@@ -222,7 +222,10 @@ impl Palette {
     /// The base palette for `dark` or light as the settings say: the scheme's, or the user's
     /// own for the custom scheme, before any accent override.
     pub fn base(s: &Settings, dark: bool) -> Self {
-        let custom = if dark { s.custom_dark } else { s.custom_light };
+        let custom = s
+            .user_schemes
+            .get(s.user_scheme)
+            .and_then(|mine| if dark { mine.dark } else { mine.light });
         match (s.scheme, custom) {
             (Scheme::Custom, Some(colours)) => Self::from_custom(&colours),
             (scheme, _) => Self::of(scheme, dark),
@@ -357,7 +360,11 @@ mod tests {
         assert_eq!(Palette::base(&s, true), Palette::dark(), "unedited: Teal");
         let mut colours = Palette::of(Scheme::Rose, true).to_custom();
         colours.accent = Rgb { r: 1, g: 200, b: 3 };
-        s.custom_dark = Some(colours);
+        s.user_schemes = vec![aria_core::settings::UserScheme {
+            name: "Mine".to_owned(),
+            dark: Some(colours),
+            light: None,
+        }];
         let p = Palette::for_theme(egui::Theme::Dark, &s);
         assert_eq!(p.accent, Color32::from_rgb(1, 200, 3));
         assert_eq!(p.bg, Palette::of(Scheme::Rose, true).bg);

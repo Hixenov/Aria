@@ -2,9 +2,12 @@
 
 use aria_core::{
     i18n::Localizer,
-    settings::{CustomColours, Rgb, Scheme, Settings, UI_SCALE_MAX, UI_SCALE_MIN},
+    settings::{
+        CustomColours, Rgb, Scheme, Settings, UI_SCALE_MAX, UI_SCALE_MIN, USER_SCHEME_NAME_MAX,
+        USER_SCHEMES_MAX, UserScheme,
+    },
 };
-use eframe::egui::{ComboBox, Slider, TextStyle, Ui};
+use eframe::egui::{Button, ComboBox, Slider, TextEdit, TextStyle, Ui};
 
 use super::{caption, divider, row};
 use crate::ui::theme::Palette;
@@ -24,15 +27,65 @@ const TOKENS: [(&str, Field); 8] = [
     ("custom-danger", |c| &mut c.danger),
 ];
 
-/// The custom scheme's colours for the theme shown now, a menu to start them from a ready-made
-/// scheme, and a warning when they read badly. Shown only while the custom scheme is chosen.
+/// A new scheme of the user's own, from the colours shown now, named "My scheme N".
+pub(super) fn new_scheme(tr: &Localizer, s: &mut Settings) {
+    if s.user_schemes.len() >= USER_SCHEMES_MAX {
+        return;
+    }
+    let mut args = aria_core::i18n::FluentArgs::new();
+    args.set("number", s.user_schemes.len() + 1);
+    let name = tr.tr_args("custom-new-name", &args).into_owned();
+    let mine = UserScheme {
+        name,
+        dark: Some(Palette::base(s, true).to_custom()),
+        light: Some(Palette::base(s, false).to_custom()),
+    };
+    s.user_schemes.push(mine);
+    s.user_scheme = s.user_schemes.len() - 1;
+    s.scheme = Scheme::Custom;
+}
+
+/// The chosen scheme of the user's own: its name, a delete button, its colours for the theme
+/// shown now, a menu to start them from a ready-made scheme, and a warning when they read
+/// badly. Shown only while one of the user's schemes is chosen.
 pub(super) fn custom_colours(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
     let dark = ui.visuals().dark_mode;
     let current = Palette::base(s, dark).to_custom();
+    let index = s.user_scheme;
+    let Some(mine) = s.user_schemes.get_mut(index) else {
+        return;
+    };
+    let name = tr.tr("custom-name");
+    let mut delete = false;
+    row(ui, p, &name, |ui| {
+        let mut text = mine.name.clone();
+        let edit = TextEdit::singleline(&mut text)
+            .char_limit(USER_SCHEME_NAME_MAX)
+            .desired_width(180.0);
+        if ui.add(edit).accessible_name(&*name).changed() {
+            mine.name = text;
+        }
+    });
+    // Its own row: beside the name field a pointer could not reach it.
+    super::buttons_row(ui, |ui| {
+        if ui.add(Button::new(tr.tr("custom-delete"))).clicked() {
+            delete = true;
+        }
+    });
+    if delete {
+        s.user_schemes.remove(index);
+        if s.user_schemes.is_empty() {
+            s.scheme = Scheme::Teal;
+            s.user_scheme = 0;
+        } else {
+            s.user_scheme = index.saturating_sub(1);
+        }
+        return;
+    }
     let slot = if dark {
-        &mut s.custom_dark
+        &mut mine.dark
     } else {
-        &mut s.custom_light
+        &mut mine.light
     };
     let mut colours = slot.unwrap_or(current);
     let hint = tr.tr(if dark {

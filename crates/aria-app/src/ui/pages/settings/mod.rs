@@ -290,9 +290,7 @@ fn appearance(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
         });
         divider(ui);
         let scheme = tr.tr("settings-scheme");
-        row(ui, p, &scheme, |ui| {
-            scheme_combo(ui, tr, &scheme, &mut s.scheme)
-        });
+        row(ui, p, &scheme, |ui| scheme_combo(ui, tr, &scheme, s));
         divider(ui);
         if s.scheme == Scheme::Custom {
             appearance::custom_colours(ui, tr, p, s);
@@ -478,24 +476,59 @@ fn log_level_combo(ui: &mut Ui, tr: &Localizer, name: &str, level: &mut LogLevel
         .accessible_name(name);
 }
 
-/// The colour scheme menu: each name beside a dot of its accent for the theme shown now. The
-/// names keep the menu's own text colour, so the chosen one stays readable on its highlight.
-fn scheme_combo(ui: &mut Ui, tr: &Localizer, name: &str, scheme: &mut Scheme) {
+/// The colour scheme menu: the ready-made schemes, then the user's own by name, then "New
+/// scheme". Each name sits beside a dot of its accent for the theme shown now, in the menu's own
+/// text colour, so the chosen one stays readable on its highlight.
+fn scheme_combo(ui: &mut Ui, tr: &Localizer, name: &str, s: &mut Settings) {
     let dark = ui.visuals().dark_mode;
+    let shown = match (s.scheme, s.user_schemes.get(s.user_scheme)) {
+        (Scheme::Custom, Some(mine)) => mine.name.clone(),
+        (scheme, _) => tr.tr(scheme.key()).into_owned(),
+    };
+    let dot = |ui: &mut Ui, accent: Color32| {
+        let (rect, _) = ui.allocate_exact_size(eframe::egui::vec2(12.0, 12.0), Sense::hover());
+        ui.painter().circle_filled(rect.center(), 5.0, accent);
+    };
     ComboBox::from_id_salt("aria_scheme")
-        .selected_text(tr.tr(scheme.key()))
+        .selected_text(shown)
         .show_ui(ui, |ui| {
-            for choice in Scheme::ALL {
+            for choice in Scheme::READY {
                 let accent = Palette::of(choice, dark).accent;
                 ui.horizontal(|ui| {
-                    let (dot, _) =
-                        ui.allocate_exact_size(eframe::egui::vec2(12.0, 12.0), Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 5.0, accent);
-                    let response = ui.selectable_label(*scheme == choice, tr.tr(choice.key()));
-                    if response.clicked() {
-                        *scheme = choice;
+                    dot(ui, accent);
+                    if ui
+                        .selectable_label(s.scheme == choice, tr.tr(choice.key()))
+                        .clicked()
+                    {
+                        s.scheme = choice;
                     }
                 });
+            }
+            for index in 0..s.user_schemes.len() {
+                let mine = &s.user_schemes[index];
+                let colours = if dark { mine.dark } else { mine.light };
+                let accent = colours.map_or(Palette::of(Scheme::Teal, dark).accent, |c| {
+                    Palette::from_custom(&c).accent
+                });
+                let chosen = s.scheme == Scheme::Custom && s.user_scheme == index;
+                let label = if mine.name.is_empty() {
+                    tr.tr("scheme-custom").into_owned()
+                } else {
+                    mine.name.clone()
+                };
+                ui.horizontal(|ui| {
+                    dot(ui, accent);
+                    if ui.selectable_label(chosen, label).clicked() {
+                        s.scheme = Scheme::Custom;
+                        s.user_scheme = index;
+                    }
+                });
+            }
+            if s.user_schemes.len() < aria_core::settings::USER_SCHEMES_MAX {
+                ui.separator();
+                if ui.selectable_label(false, tr.tr("custom-new")).clicked() {
+                    appearance::new_scheme(tr, s);
+                }
             }
         })
         .response
@@ -848,6 +881,65 @@ mod tests {
             panic!("expected one UpdateSettings, got {:?}", harness.state().out);
         };
         assert_eq!(settings.equalizer.bands, equalizer::PRESETS[4].bands);
+    }
+
+    #[test]
+    fn a_new_scheme_of_ones_own_is_made_from_the_menu_and_can_be_deleted() {
+        let mut harness = page();
+        let label = harness.state().english("settings-scheme");
+        click_on(&mut harness, Role::ComboBox, &label);
+        harness.run();
+        let new = harness.state().english("custom-new");
+        harness
+            .get_by_role(Role::ListBox)
+            .get_by_role_and_label(Role::Button, &new)
+            .click();
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert_eq!(settings.scheme, Scheme::Custom);
+        assert_eq!(settings.user_schemes.len(), 1);
+        assert_eq!(settings.user_schemes[0].name, "My scheme 1");
+        assert!(
+            settings.user_schemes[0].dark.is_some(),
+            "it starts from the colours shown"
+        );
+        let settings = settings.clone();
+        harness.state_mut().out.clear();
+        harness.state_mut().settings = settings;
+        harness.run();
+        let delete = harness.state().english("custom-delete");
+        harness
+            .get_by_role_and_label(Role::Button, &delete)
+            .click_accesskit();
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert!(settings.user_schemes.is_empty());
+        assert_eq!(settings.scheme, Scheme::Teal, "back to Aria's own");
+    }
+
+    #[test]
+    fn a_scheme_of_ones_own_is_deleted_by_its_button() {
+        let mut world = World::new(Collections::default(), LibraryView::default());
+        world.settings.scheme = Scheme::Custom;
+        world.settings.user_schemes = vec![aria_core::settings::UserScheme {
+            name: "Mine".to_owned(),
+            dark: None,
+            light: None,
+        }];
+        let mut harness = harness(world, |ui, world| world.page(ui, show));
+        let delete = harness.state().english("custom-delete");
+        harness
+            .get_by_role_and_label(Role::Button, &delete)
+            .click_accesskit();
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert!(settings.user_schemes.is_empty());
     }
 
     #[test]
