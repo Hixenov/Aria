@@ -85,6 +85,8 @@ pub enum EngineCommand {
     SetExclusive(bool),
     /// Drop the track and what follows it. Sounds play on.
     Stop,
+    /// The equalizer's settings, for the music only. Off or flat, the music passes untouched.
+    SetEqualizer(crate::eq::EqParams),
     /// Play the sound in `path` from its start, at `gain` (0.0 to 1.0), on the outputs `route`
     /// names. The token names it in events. A sound already playing under `token` starts again.
     /// With [`SOUNDS_AT_ONCE`] playing, the one that started first stops.
@@ -664,6 +666,8 @@ struct Worker {
     mic_dirty: bool,
     /// The microphone was closed because the second output failed, and opens again with it.
     mic_lost_with_second: bool,
+    /// The equalizer's settings, which the music's input on every output follows.
+    eq: Arc<crate::eq::EqShared>,
 }
 
 impl Worker {
@@ -719,6 +723,7 @@ impl Worker {
             mic_opening: None,
             mic_dirty: false,
             mic_lost_with_second: false,
+            eq: crate::eq::EqShared::new(),
         }
     }
 
@@ -873,6 +878,7 @@ impl Worker {
                 self.set_device(device);
             }
             EngineCommand::SetGapless(gapless) => self.gapless = gapless,
+            EngineCommand::SetEqualizer(params) => self.eq.set(params),
             EngineCommand::SetExclusive(exclusive) => self.set_exclusive(exclusive),
             EngineCommand::Stop => self.stop(),
             EngineCommand::PlaySound {
@@ -1250,7 +1256,8 @@ impl Worker {
             } = opened;
             let format = output.format();
             // One second of audio.
-            let input = output.add_input(format.sample_rate as usize)?;
+            let input =
+                output.add_music_input(format.sample_rate as usize, Arc::clone(&self.eq))?;
             input.set_gain(self.gain(exclusive));
             input.set_paused(!self.playing);
             Ok(Sink {
@@ -2159,6 +2166,7 @@ impl Worker {
             source,
             device: sink.device,
             gain_is_unity: self.gain(sink.exclusive) == 1.0
+                && self.eq.get().is_flat()
                 && self
                     .segments
                     .front()

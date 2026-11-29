@@ -398,6 +398,40 @@ pub const MINI_SIZE_MAX: f32 = 640.0;
 /// Its size the first time.
 const MINI_SIZE_DEFAULT: f32 = 300.0;
 
+/// How many bands the equalizer has.
+pub const EQ_BANDS: usize = 10;
+/// How far a band or the preamp may go either way, in decibels.
+pub const EQ_MAX_DB: f32 = 12.0;
+
+/// The equalizer (since 0.5.1): for Aria's own playback, not Spotify's.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct EqualizerSettings {
+    pub on: bool,
+    /// Each band's gain in decibels, from 31 Hz to 16 kHz.
+    pub bands: [f32; EQ_BANDS],
+    /// The level before the bands, in decibels.
+    pub preamp: f32,
+}
+
+impl EqualizerSettings {
+    /// Every value a number within [`EQ_MAX_DB`]; anything else is 0 dB.
+    fn sanitized(mut self) -> Self {
+        let clamp = |db: f32| {
+            if db.is_finite() {
+                db.clamp(-EQ_MAX_DB, EQ_MAX_DB)
+            } else {
+                0.0
+            }
+        };
+        for band in &mut self.bands {
+            *band = clamp(*band);
+        }
+        self.preamp = clamp(self.preamp);
+        self
+    }
+}
+
 /// The mini-player's window: where it was, how big, and whether it stays on top.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(default)]
@@ -570,6 +604,9 @@ pub struct Settings {
     /// 0.5.0). Off until the user allows it.
     #[serde(deserialize_with = "lenient_lyrics_online")]
     pub lyrics_online: bool,
+    /// The equalizer (since 0.5.1).
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub equalizer: EqualizerSettings,
 }
 
 impl Default for Settings {
@@ -616,6 +653,7 @@ impl Default for Settings {
             start_with_system: false,
             notify_track_change: true,
             lyrics_online: false,
+            equalizer: EqualizerSettings::default(),
         }
     }
 }
@@ -642,6 +680,7 @@ impl Settings {
             self.vinyl_rpm.clamp(VINYL_RPM_MIN, VINYL_RPM_MAX)
         };
         self.mini_player = self.mini_player.sanitized();
+        self.equalizer = self.equalizer.sanitized();
         self.spotify_device = self
             .spotify_device
             .filter(|id| !id.trim().is_empty() && id.chars().count() <= SPOTIFY_DEVICE_MAX);
@@ -703,6 +742,38 @@ mod tests {
         assert!(on.lyrics_online);
         let odd: Settings = toml::from_str("lyrics_online = \"yes\"").unwrap();
         assert!(!odd.lyrics_online);
+    }
+
+    #[test]
+    fn the_equalizer_defaults_off_and_flat_and_is_kept_in_range() {
+        let eq = Settings::default().equalizer;
+        assert!(!eq.on);
+        assert_eq!(eq.bands, [0.0; EQ_BANDS]);
+        let read: Settings = toml::from_str(
+            "[equalizer]\non = true\nbands = [99.0, -99.0, 1.5, 0, 0, 0, 0, 0, 0, 0]\npreamp = -3.0",
+        )
+        .unwrap();
+        let eq = read.sanitized().equalizer;
+        assert!(eq.on);
+        assert_eq!(&eq.bands[..3], &[EQ_MAX_DB, -EQ_MAX_DB, 1.5]);
+        assert_eq!(eq.preamp, -3.0);
+        let odd: Settings = toml::from_str("[equalizer]\nbands = [1.0, 2.0]").unwrap();
+        assert_eq!(
+            odd.equalizer,
+            EqualizerSettings::default(),
+            "a wrong length is dropped"
+        );
+        let nan = Settings {
+            equalizer: EqualizerSettings {
+                on: true,
+                bands: [f32::NAN; EQ_BANDS],
+                preamp: f32::INFINITY,
+            },
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(nan.equalizer.bands, [0.0; EQ_BANDS]);
+        assert_eq!(nan.equalizer.preamp, 0.0);
     }
 
     #[test]

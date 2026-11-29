@@ -923,6 +923,36 @@ fn pause_stops_consumption() {
 }
 
 #[test]
+fn the_equalizer_reaches_the_music() {
+    let peak = |eq: Option<aria_audio::eq::EqParams>| {
+        let rig = Rig::new(STEREO_44K);
+        if let Some(eq) = eq {
+            rig.send(EngineCommand::SetEqualizer(eq));
+        }
+        rig.start(track(1, "tone.flac"));
+        let audio = rig.output(0).pull(8_192);
+        audio[4_096..]
+            .iter()
+            .fold(0.0_f32, |peak, s| peak.max(s.abs()))
+    };
+    let plain = peak(None);
+    assert!(plain > 0.05, "the tone is heard: {plain}");
+    let lowered = peak(Some(aria_audio::eq::EqParams {
+        on: true,
+        bands_db: [0.0; aria_audio::eq::BANDS],
+        preamp_db: -12.0,
+    }));
+    let ratio = lowered / plain;
+    assert!((ratio - 0.251).abs() < 0.03, "{ratio}");
+    let off = peak(Some(aria_audio::eq::EqParams {
+        on: false,
+        bands_db: [0.0; aria_audio::eq::BANDS],
+        preamp_db: -12.0,
+    }));
+    assert_eq!(off, plain, "off is untouched");
+}
+
+#[test]
 fn volume_reaches_the_output_opened_later() {
     let rig = Rig::new(STEREO_44K);
     rig.send(SetVolume(0.0));

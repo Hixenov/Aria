@@ -91,6 +91,9 @@ impl Drop for InputHandle {
     }
 }
 
+/// The most channels the equalizer filters; a wider output plays without it.
+const EQ_CHANNELS: usize = 8;
+
 /// The mixer's end of one input.
 struct MixInput {
     reader: Consumer<f32>,
@@ -102,6 +105,8 @@ struct MixInput {
     gain: f32,
     /// Position in the fade, from 0 (silent) to the mixer's `fade_frames` (full level).
     fade: usize,
+    /// The equalizer, for the music's input only.
+    eq: Option<crate::eq::EqRun>,
 }
 
 impl MixInput {
@@ -126,6 +131,7 @@ impl MixInput {
 
         let total = out.len() / channels;
         let gain_step = (target_gain - self.gain) / total as f32;
+        let eq_on = channels <= EQ_CHANNELS && self.eq.as_mut().is_some_and(|eq| !eq.is_flat());
         let mut done = 0;
         while done < total {
             let clearing = clear_to != self.cleared;
@@ -173,8 +179,20 @@ impl MixInput {
                 };
                 let gain = self.gain + gain_step * (done + index + 1) as f32;
                 let scale = gain * (self.fade as f32 / fade_frames as f32);
-                for (mixed, sample) in frame.iter_mut().zip(&mut samples) {
-                    *mixed += sample * scale;
+                if eq_on && let Some(eq) = &mut self.eq {
+                    let mut scratch = [0.0_f32; EQ_CHANNELS];
+                    let scratch = &mut scratch[..channels];
+                    for (slot, sample) in scratch.iter_mut().zip(&mut samples) {
+                        *slot = *sample;
+                    }
+                    eq.process_frame(scratch);
+                    for (mixed, sample) in frame.iter_mut().zip(scratch.iter()) {
+                        *mixed += sample * scale;
+                    }
+                } else {
+                    for (mixed, sample) in frame.iter_mut().zip(&mut samples) {
+                        *mixed += sample * scale;
+                    }
                 }
             }
             chunk.commit_all();
@@ -233,6 +251,7 @@ impl Mixer {
             arrivals: arrivals_in,
             returns: returns_out,
             channels,
+            rate: format.sample_rate,
             live: 0,
         };
         (mixer, control)
@@ -280,6 +299,8 @@ pub struct MixerControl {
     arrivals: Producer<MixInput>,
     returns: Consumer<MixInput>,
     channels: usize,
+    /// The output's rate, for the equalizer.
+    rate: u32,
     /// Inputs that exist anywhere: on their way in, in the mixer, or on their way back.
     live: usize,
 }
@@ -287,6 +308,16 @@ pub struct MixerControl {
 impl MixerControl {
     /// Add an input whose ring holds `capacity_frames` frames.
     pub fn add_input(&mut self, capacity_frames: usize) -> Result<InputHandle, AudioError> {
+        self.add_input_with_eq(capacity_frames, None)
+    }
+
+    /// Add an input whose ring holds `capacity_frames` frames, run through the equalizer `eq`
+    /// follows, if any.
+    pub fn add_input_with_eq(
+        &mut self,
+        capacity_frames: usize,
+        eq: Option<Arc<crate::eq::EqShared>>,
+    ) -> Result<InputHandle, AudioError> {
         self.reclaim();
         if self.live >= MAX_INPUTS {
             return Err(AudioError::Device("too many inputs on one output".into()));
@@ -310,6 +341,7 @@ impl MixerControl {
             cleared: 0,
             gain: 1.0,
             fade: 0,
+            eq: eq.map(|eq| crate::eq::EqRun::new(eq, self.rate, self.channels)),
         };
         self.arrivals
             .push(input)
@@ -386,6 +418,29 @@ mod tests {
 
         for sample in render(&mut mixer, 128) {
             assert_close(sample, 0.375);
+        }
+    }
+
+    #[test]
+    fn the_equalizer_runs_on_its_input_alone() {
+        use crate::eq::{EqParams, EqShared};
+        let (mut mixer, mut control) = mixer(1);
+        let eq = EqShared::new();
+        let mut music = control
+            .add_input_with_eq(SECOND, Some(Arc::clone(&eq)))
+            .unwrap();
+        let mut sound = control.add_input(SECOND).unwrap();
+        write_constant(&mut music, 0.25, 1_024);
+        write_constant(&mut sound, 0.125, 1_024);
+        assert_eq!(render(&mut mixer, 128)[127], 0.375, "flat: untouched");
+        eq.set(EqParams {
+            on: true,
+            bands_db: [0.0; crate::eq::BANDS],
+            preamp_db: -20.0 * 2f32.log10(),
+        });
+        for sample in render(&mut mixer, 128) {
+            // The music halved, the sound as it was.
+            assert_close(sample, 0.125 + 0.125);
         }
     }
 

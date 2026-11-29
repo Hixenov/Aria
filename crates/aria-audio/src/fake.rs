@@ -277,6 +277,16 @@ impl AudioOutput for FakeOutput {
         Ok(input)
     }
 
+    fn add_music_input(
+        &mut self,
+        capacity_frames: usize,
+        eq: std::sync::Arc<crate::eq::EqShared>,
+    ) -> Result<InputHandle, AudioError> {
+        let input = self.control.add_input_with_eq(capacity_frames, Some(eq))?;
+        self.shared.inputs_added.fetch_add(1, Ordering::AcqRel);
+        Ok(input)
+    }
+
     fn failed(&self) -> bool {
         self.shared.failed.load(Ordering::Acquire)
     }

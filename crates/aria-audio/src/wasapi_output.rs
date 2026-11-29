@@ -407,6 +407,14 @@ impl AudioOutput for WasapiOutput {
         self.control.add_input(capacity_frames)
     }
 
+    fn add_music_input(
+        &mut self,
+        capacity_frames: usize,
+        eq: std::sync::Arc<crate::eq::EqShared>,
+    ) -> Result<InputHandle, AudioError> {
+        self.control.add_input_with_eq(capacity_frames, Some(eq))
+    }
+
     fn failed(&self) -> bool {
         self.flags.failed.load(Ordering::Acquire)
     }

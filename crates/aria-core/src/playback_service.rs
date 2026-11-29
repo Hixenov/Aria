@@ -258,6 +258,8 @@ pub struct PlaybackService {
     muted: bool,
     device: Option<DeviceId>,
     gapless: bool,
+    /// The equalizer as the engine was last told.
+    equalizer: crate::settings::EqualizerSettings,
     /// Exclusive mode, as far as this platform has it.
     exclusive: bool,
     shuffle: bool,
@@ -322,6 +324,7 @@ impl PlaybackService {
             muted: false,
             device: None,
             gapless: true,
+            equalizer: crate::settings::EqualizerSettings::default(),
             exclusive: false,
             shuffle: false,
             repeat: RepeatMode::Off,
@@ -594,6 +597,16 @@ impl PlaybackService {
             self.device.clone_from(&settings.output_device);
             let device = settings.output_device.clone();
             self.engine.send(EngineCommand::SetDevice(device));
+        }
+        if settings.equalizer != self.equalizer {
+            self.equalizer = settings.equalizer;
+            let eq = settings.equalizer;
+            self.engine
+                .send(EngineCommand::SetEqualizer(aria_audio::eq::EqParams {
+                    on: eq.on,
+                    bands_db: eq.bands,
+                    preamp_db: eq.preamp,
+                }));
         }
         if settings.gapless != self.gapless {
             self.gapless = settings.gapless;

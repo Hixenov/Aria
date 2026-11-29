@@ -1,6 +1,7 @@
 //! The Settings page: General, Playback, Soundboard, Library, Advanced and About, each a card
 //! of rows, and the dialog that confirms a reset, a folder's removal or clearing the artwork cache.
 
+mod equalizer;
 mod library;
 mod playback;
 mod soundboard;
@@ -107,6 +108,7 @@ pub fn show(ui: &mut Ui, ctx: &mut PageCtx<'_>) {
             ui.set_max_width(ui.available_width().min(MAX_WIDTH));
             general(ui, ctx.tr, &ctx.palette, &mut settings);
             playback::show(ui, ctx, &mut settings);
+            equalizer::show(ui, ctx.tr, &ctx.palette, &mut settings);
             soundboard::show(ui, ctx, &mut settings);
             library::show(ui, ctx, &mut settings);
             spotify::show(ui, ctx);
@@ -627,6 +629,35 @@ mod tests {
             panic!("expected one UpdateSettings, got {:?}", harness.state().out);
         };
         assert!(settings.lyrics_online);
+    }
+
+    #[test]
+    fn the_equalizer_is_turned_on_and_given_a_preset() {
+        let mut harness = page();
+        let label = harness.state().english("settings-equalizer-on");
+        click_on(&mut harness, Role::CheckBox, &label);
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert!(settings.equalizer.on);
+        let settings = settings.clone();
+        harness.state_mut().out.clear();
+        harness.state_mut().settings = settings;
+        harness.run();
+        let preset = harness.state().english("settings-equalizer-preset");
+        click_on(&mut harness, Role::ComboBox, &preset);
+        harness.run();
+        let rock = harness.state().english("eq-preset-rock");
+        harness
+            .get_by_role(Role::ListBox)
+            .get_by_role_and_label(Role::Button, &rock)
+            .click();
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert_eq!(settings.equalizer.bands, equalizer::PRESETS[4].bands);
     }
 
     #[test]

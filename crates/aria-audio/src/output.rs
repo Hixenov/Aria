@@ -24,6 +24,17 @@ pub trait AudioOutput: Send {
     /// Add an input whose ring holds `capacity_frames` frames.
     fn add_input(&mut self, capacity_frames: usize) -> Result<InputHandle, AudioError>;
 
+    /// Add the music's input: as [`AudioOutput::add_input`], run through the equalizer `eq`
+    /// follows.
+    fn add_music_input(
+        &mut self,
+        capacity_frames: usize,
+        eq: std::sync::Arc<crate::eq::EqShared>,
+    ) -> Result<InputHandle, AudioError> {
+        let _ = eq;
+        self.add_input(capacity_frames)
+    }
+
     /// Whether the stream has ended, so the output must be replaced.
     fn failed(&self) -> bool;
 }

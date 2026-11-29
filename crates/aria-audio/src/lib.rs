@@ -6,6 +6,7 @@ mod cpal_output;
 pub mod decode;
 pub mod device;
 pub mod engine;
+pub mod eq;
 pub mod error;
 pub mod fake;
 pub mod mixer;

@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-29 (equalizer)
+
+Checked with automated tests only (the filters are measured on test tones, and the engine test hears the change), not by ear. See `docs/testing/0.5.1-manual-check.md`.
+
+### Added
+
+- **An equalizer** (Settings, a new Equalizer card, off by default) for Aria's own playback: ten bands from 31 Hz to 16 kHz and a preamp, each from −12 to +12 dB, with presets (Flat, Bass boost, Treble boost, Vocal, Rock, Pop, Jazz, Classical, Electronic) and Reset. A change is heard within one audio buffer, without a click.
+  - Each preset lowers the preamp by about its largest boost, so it doesn't clip.
+  - Off, or with every slider at 0 dB, the music passes untouched, bit for bit; the "bit-perfect" path in exclusive mode stays so.
+  - Only the music: the soundboard, the microphone and the copy of the music sent to a call are not equalized.
+
+### Changed
+
+- Version 0.5.1. A new setting, `equalizer` (on, ten bands, preamp).
+
+### Limits
+
+- Spotify plays in its own player, so the equalizer doesn't reach it.
+- Outputs with more than 8 channels play without it.
+
 ## [0.5.0] - 2026-11-29 (lyrics)
 
 Phase 5 begins. Checked with automated tests only: LRCLIB is tested against a local fake server, never the real one, and nobody has read lyrics in the real window yet. See `docs/testing/0.5.0-manual-check.md`.
