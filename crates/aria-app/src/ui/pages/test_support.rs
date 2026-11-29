@@ -99,6 +99,20 @@ pub fn harness<S: 'static>(
     harness_sized(eframe::egui::vec2(1000.0, 600.0), state, draw)
 }
 
+/// [`harness`], with the settings page one category at a time, as a person sees it.
+pub fn harness_by_category<S: 'static>(
+    state: S,
+    draw: impl FnMut(&mut Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1000.0, 600.0))
+        .with_step_dt(STEP_DT)
+        .with_context_setup(fonts::install)
+        .build_ui_state(draw, state);
+    harness.run();
+    harness
+}
+
 /// [`harness`], with a window of `size`.
 pub fn harness_sized<S: 'static>(
     size: eframe::egui::Vec2,
@@ -108,7 +122,10 @@ pub fn harness_sized<S: 'static>(
     let mut harness = Harness::builder()
         .with_size(size)
         .with_step_dt(STEP_DT)
-        .with_context_setup(fonts::install)
+        .with_context_setup(|ctx| {
+            fonts::install(ctx);
+            crate::ui::pages::show_every_category(ctx);
+        })
         .build_ui_state(draw, state);
     harness.run();
     harness

@@ -9,8 +9,11 @@ use eframe::egui::{ComboBox, Slider, TextStyle, Ui};
 use super::{caption, divider, row};
 use crate::ui::theme::Palette;
 
+/// Where one editable colour is kept.
+type Field = fn(&mut CustomColours) -> &mut Rgb;
+
 /// Each editable colour: its message id and where it is kept.
-const TOKENS: [(&str, fn(&mut CustomColours) -> &mut Rgb); 8] = [
+const TOKENS: [(&str, Field); 8] = [
     ("custom-bg", |c| &mut c.bg),
     ("custom-surface", |c| &mut c.surface),
     ("custom-raised", |c| &mut c.raised),

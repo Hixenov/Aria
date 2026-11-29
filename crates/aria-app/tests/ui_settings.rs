@@ -74,6 +74,7 @@ fn app_harness(
     let app = AriaApp::new(settings, localizer(language), deps, notices);
     Harness::builder()
         .with_size(SIZE)
+        .with_context_setup(aria_app::ui::pages::show_every_category)
         .build_ui_state(|ui, app: &mut AriaApp| app.show(ui), app)
 }
 
@@ -146,7 +147,10 @@ fn toast_harness(toasts: Toasts) -> Harness<'static, Toasts> {
     let palette = Palette::dark();
     Harness::builder()
         .with_size(SIZE)
-        .with_context_setup(fonts::install)
+        .with_context_setup(|ctx| {
+            fonts::install(ctx);
+            aria_app::ui::pages::show_every_category(ctx);
+        })
         .build_ui_state(
             move |ui, toasts: &mut Toasts| toasts.show(ui.ctx(), &tr, &palette),
             toasts,
@@ -349,6 +353,7 @@ fn narrow_page_keeps_every_control_beside_the_right_panel() {
     let app = AriaApp::new(settings, localizer(language), AppDeps::none(), vec![]);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(900.0, 600.0))
+        .with_context_setup(aria_app::ui::pages::show_every_category)
         .build_ui_state(|ui, app: &mut AriaApp| app.show(ui), app);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num9);
     harness.run();
@@ -676,6 +681,7 @@ fn narrowest_russian_theme_switch_stays_on_the_page() {
     let app = AriaApp::new(settings, localizer(Language::Ru), AppDeps::none(), vec![]);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(900.0, 600.0))
+        .with_context_setup(aria_app::ui::pages::show_every_category)
         .build_ui_state(|ui, app: &mut AriaApp| app.show(ui), app);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num9);
     harness.run();
@@ -765,7 +771,10 @@ fn settings_only(
     };
     Harness::builder()
         .with_size(TALL)
-        .with_context_setup(fonts::install)
+        .with_context_setup(|ctx| {
+            fonts::install(ctx);
+            aria_app::ui::pages::show_every_category(ctx);
+        })
         .build_ui_state(
             |ui, page: &mut Page| {
                 let mut ctx = PageCtx {
@@ -1071,6 +1080,7 @@ fn the_page_scrolls_to_reset_at_a_normal_height() {
     let app = AriaApp::new(english(), localizer(Language::En), AppDeps::none(), vec![]);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1200.0, 780.0))
+        .with_context_setup(aria_app::ui::pages::show_every_category)
         .build_ui_state(|ui, app: &mut AriaApp| app.show(ui), app);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num9);
     harness.run();

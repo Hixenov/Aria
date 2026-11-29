@@ -1,6 +1,7 @@
 //! The Settings page: General, Playback, Soundboard, Library, Advanced and About, each a card
 //! of rows, and the dialog that confirms a reset, a folder's removal or clearing the artwork cache.
 
+mod appearance;
 mod equalizer;
 mod library;
 mod playback;
@@ -100,22 +101,39 @@ pub fn show(ui: &mut Ui, ctx: &mut PageCtx<'_>) {
     ui.add_space(SPACE[3]);
 
     let mut settings = ctx.settings.clone();
-    ScrollArea::vertical()
-        .id_salt("aria_settings")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            // `set_max_width` can also widen a `Ui`: never past the page.
-            ui.set_max_width(ui.available_width().min(MAX_WIDTH));
-            general(ui, ctx.tr, &ctx.palette, &mut settings);
-            playback::show(ui, ctx, &mut settings);
-            equalizer::show(ui, ctx.tr, &ctx.palette, &mut settings);
-            soundboard::show(ui, ctx, &mut settings);
-            library::show(ui, ctx, &mut settings);
-            spotify::show(ui, ctx);
-            advanced(ui, ctx, &mut settings.log_level);
-            updates(ui, ctx, &mut settings);
-            about(ui, ctx.tr, &ctx.palette);
+    let id = Id::unique(CATEGORY_ID);
+    let mut category: Category = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let every = ui
+        .data(|data| data.get_temp::<bool>(Id::unique(SHOW_ALL_ID)))
+        .unwrap_or(false);
+    let narrow = ui.available_width() < NAV_BESIDE_FROM;
+    if every {
+        ScrollArea::vertical()
+            .id_salt("aria_settings")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_max_width(ui.available_width().min(MAX_WIDTH));
+                for category in Category::ALL {
+                    category_cards(ui, ctx, &mut settings, category);
+                }
+            });
+    } else if narrow {
+        // Too narrow for a column: the categories wrap above the cards.
+        ui.horizontal_wrapped(|ui| category_buttons(ui, ctx.tr, &mut category));
+        ui.add_space(SPACE[2]);
+        show_cards(ui, ctx, &mut settings, category);
+    } else {
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                vec2(NAV_WIDTH, ui.available_height()),
+                Layout::top_down_justified(Align::Min),
+                |ui| category_buttons(ui, ctx.tr, &mut category),
+            );
+            ui.add_space(SPACE[3]);
+            ui.vertical(|ui| show_cards(ui, ctx, &mut settings, category));
         });
+    }
+    ui.data_mut(|data| data.insert_temp(id, category));
     if settings != *ctx.settings {
         ctx.out.push(PageAction::UpdateSettings(settings));
     }
@@ -125,7 +143,114 @@ pub fn show(ui: &mut Ui, ctx: &mut PageCtx<'_>) {
     }
 }
 
-/// Language, theme, accents and the tray.
+/// Where "every category at once" is kept.
+const SHOW_ALL_ID: &str = "aria_settings_show_all";
+
+/// Shows every category's cards on one page, one after the other (as before 0.5.7), instead of
+/// one category at a time. The tests that reach across categories turn this on.
+pub fn show_every_category(ctx: &eframe::egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(Id::unique(SHOW_ALL_ID), true));
+}
+
+/// Where the chosen category is kept between frames.
+const CATEGORY_ID: &str = "aria_settings_category";
+/// The width of the categories' column.
+const NAV_WIDTH: f32 = 170.0;
+/// Below this page width the categories wrap above the cards instead.
+const NAV_BESIDE_FROM: f32 = 640.0;
+
+/// The settings' categories (since 0.5.7), each its own view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Category {
+    #[default]
+    General,
+    Appearance,
+    Playback,
+    Equalizer,
+    Lyrics,
+    Library,
+    Soundboard,
+    Spotify,
+    Updates,
+    Advanced,
+    About,
+}
+
+impl Category {
+    /// Every category, in the order the list shows them.
+    pub(crate) const ALL: [Category; 11] = [
+        Category::General,
+        Category::Appearance,
+        Category::Playback,
+        Category::Equalizer,
+        Category::Lyrics,
+        Category::Library,
+        Category::Soundboard,
+        Category::Spotify,
+        Category::Updates,
+        Category::Advanced,
+        Category::About,
+    ];
+
+    /// The message id of its name.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Category::General => "settings-cat-general",
+            Category::Appearance => "settings-cat-appearance",
+            Category::Playback => "settings-cat-playback",
+            Category::Equalizer => "settings-cat-equalizer",
+            Category::Lyrics => "settings-cat-lyrics",
+            Category::Library => "settings-cat-library",
+            Category::Soundboard => "settings-cat-soundboard",
+            Category::Spotify => "settings-cat-spotify",
+            Category::Updates => "settings-cat-updates",
+            Category::Advanced => "settings-cat-advanced",
+            Category::About => "settings-cat-about",
+        }
+    }
+}
+
+/// One button per category, the chosen one lit.
+fn category_buttons(ui: &mut Ui, tr: &Localizer, category: &mut Category) {
+    for choice in Category::ALL {
+        let button = Button::selectable(*category == choice, tr.tr(choice.key()));
+        if ui.add(button).clicked() {
+            *category = choice;
+        }
+    }
+}
+
+/// The cards of one category.
+fn category_cards(ui: &mut Ui, ctx: &mut PageCtx<'_>, s: &mut Settings, category: Category) {
+    match category {
+        Category::General => general(ui, ctx.tr, &ctx.palette, s),
+        Category::Appearance => appearance(ui, ctx.tr, &ctx.palette, s),
+        Category::Playback => playback::show(ui, ctx, s),
+        Category::Equalizer => equalizer::show(ui, ctx.tr, &ctx.palette, s),
+        Category::Lyrics => lyrics(ui, ctx.tr, &ctx.palette, s),
+        Category::Library => library::show(ui, ctx, s),
+        Category::Soundboard => soundboard::show(ui, ctx, s),
+        Category::Spotify => spotify::show(ui, ctx),
+        Category::Updates => updates(ui, ctx, s),
+        Category::Advanced => advanced(ui, ctx, &mut s.log_level),
+        Category::About => about(ui, ctx.tr, &ctx.palette),
+    }
+}
+
+/// A switch row with its hint under it, the hint also its description for assistive
+/// technology.
+fn switch_row(ui: &mut Ui, tr: &Localizer, p: &Palette, keys: [&str; 2], value: &mut bool) {
+    let [name, hint] = keys.map(|key| tr.tr(key));
+    row(ui, p, &name, |ui| {
+        let checkbox = Checkbox::without_text(value);
+        let response = ui.add(checkbox).accessible_name(&*name);
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
+    });
+    caption(ui, p, &hint, TextStyle::Small);
+}
+
+/// Language, the tray, starting with the system, notifications and media keys.
 fn general(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
     group(ui, p, &tr.tr("settings-general"), |ui| {
         let language = tr.tr("settings-language");
@@ -133,6 +258,33 @@ fn general(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
             language_combo(ui, tr, &language, &mut s.language);
         });
         divider(ui);
+        let keys = [
+            "settings-minimize-to-tray",
+            "settings-minimize-to-tray-hint",
+        ];
+        switch_row(ui, tr, p, keys, &mut s.minimize_to_tray);
+        divider(ui);
+        let keys = ["settings-close-to-tray", "settings-close-to-tray-hint"];
+        switch_row(ui, tr, p, keys, &mut s.close_to_tray);
+        divider(ui);
+        let keys = [
+            "settings-start-with-system",
+            "settings-start-with-system-hint",
+        ];
+        switch_row(ui, tr, p, keys, &mut s.start_with_system);
+        divider(ui);
+        let keys = ["settings-notify-track", "settings-notify-track-hint"];
+        switch_row(ui, tr, p, keys, &mut s.notify_track_change);
+        divider(ui);
+        let keys = ["settings-media-controls", "settings-media-controls-hint"];
+        switch_row(ui, tr, p, keys, &mut s.media_controls);
+    });
+}
+
+/// The theme, the colour scheme (and the custom one's colours), the accents, the interface
+/// size and the visualizer.
+fn appearance(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
+    group(ui, p, &tr.tr("settings-cat-appearance"), |ui| {
         row(ui, p, &tr.tr("settings-theme"), |ui| {
             theme_switch(ui, tr, p, &mut s.theme);
         });
@@ -142,89 +294,48 @@ fn general(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
             scheme_combo(ui, tr, &scheme, &mut s.scheme)
         });
         divider(ui);
-        let dark = Palette::of(s.scheme, true).accent;
-        accent_row(ui, tr, p, "settings-accent-dark", dark, &mut s.accent_dark);
+        if s.scheme == Scheme::Custom {
+            appearance::custom_colours(ui, tr, p, s);
+        } else {
+            let dark = Palette::of(s.scheme, true).accent;
+            accent_row(ui, tr, p, "settings-accent-dark", dark, &mut s.accent_dark);
+            divider(ui);
+            let light = Palette::of(s.scheme, false).accent;
+            accent_row(
+                ui,
+                tr,
+                p,
+                "settings-accent-light",
+                light,
+                &mut s.accent_light,
+            );
+            divider(ui);
+        }
+        appearance::ui_scale(ui, tr, p, s);
         divider(ui);
-        let light = Palette::of(s.scheme, false).accent;
-        accent_row(
-            ui,
-            tr,
-            p,
-            "settings-accent-light",
-            light,
-            &mut s.accent_light,
-        );
-        divider(ui);
-        let tray = tr.tr("settings-minimize-to-tray");
-        let hint = tr.tr("settings-minimize-to-tray-hint");
-        row(ui, p, &tray, |ui| {
-            let checkbox = Checkbox::without_text(&mut s.minimize_to_tray);
-            let response = ui.add(checkbox).accessible_name(&*tray);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
-        });
-        caption(ui, p, &hint, TextStyle::Small);
-        divider(ui);
-        let close = tr.tr("settings-close-to-tray");
-        let hint = tr.tr("settings-close-to-tray-hint");
-        row(ui, p, &close, |ui| {
-            let checkbox = Checkbox::without_text(&mut s.close_to_tray);
-            let response = ui.add(checkbox).accessible_name(&*close);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
-        });
-        caption(ui, p, &hint, TextStyle::Small);
-        divider(ui);
-        let start = tr.tr("settings-start-with-system");
-        let hint = tr.tr("settings-start-with-system-hint");
-        row(ui, p, &start, |ui| {
-            let checkbox = Checkbox::without_text(&mut s.start_with_system);
-            let response = ui.add(checkbox).accessible_name(&*start);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
-        });
-        caption(ui, p, &hint, TextStyle::Small);
-        divider(ui);
-        let notify = tr.tr("settings-notify-track");
-        let hint = tr.tr("settings-notify-track-hint");
-        row(ui, p, &notify, |ui| {
-            let checkbox = Checkbox::without_text(&mut s.notify_track_change);
-            let response = ui.add(checkbox).accessible_name(&*notify);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
-        });
-        caption(ui, p, &hint, TextStyle::Small);
-        divider(ui);
-        let lyrics = tr.tr("settings-lyrics-online");
-        let hint = tr.tr("settings-lyrics-online-hint");
-        row(ui, p, &lyrics, |ui| {
-            let checkbox = Checkbox::without_text(&mut s.lyrics_online);
-            let response = ui.add(checkbox).accessible_name(&*lyrics);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
-        });
-        caption(ui, p, &hint, TextStyle::Small);
-        divider(ui);
-        let visualizer = tr.tr("settings-visualizer");
-        let hint = tr.tr("settings-visualizer-hint");
-        row(ui, p, &visualizer, |ui| {
-            let checkbox = Checkbox::without_text(&mut s.visualizer);
-            let response = ui.add(checkbox).accessible_name(&*visualizer);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
-        });
-        caption(ui, p, &hint, TextStyle::Small);
-        divider(ui);
-        let media = tr.tr("settings-media-controls");
-        let hint = tr.tr("settings-media-controls-hint");
-        row(ui, p, &media, |ui| {
-            let checkbox = Checkbox::without_text(&mut s.media_controls);
-            let response = ui.add(checkbox).accessible_name(&*media);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
-        });
-        caption(ui, p, &hint, TextStyle::Small);
+        let keys = ["settings-visualizer", "settings-visualizer-hint"];
+        switch_row(ui, tr, p, keys, &mut s.visualizer);
     });
+}
+
+/// Where lyrics may come from.
+fn lyrics(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
+    group(ui, p, &tr.tr("settings-cat-lyrics"), |ui| {
+        let keys = ["settings-lyrics-online", "settings-lyrics-online-hint"];
+        switch_row(ui, tr, p, keys, &mut s.lyrics_online);
+    });
+}
+
+/// The chosen category's cards, scrolling.
+fn show_cards(ui: &mut Ui, ctx: &mut PageCtx<'_>, s: &mut Settings, category: Category) {
+    ScrollArea::vertical()
+        .id_salt(("aria_settings", category))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            // `set_max_width` can also widen a `Ui`: never past the page.
+            ui.set_max_width(ui.available_width().min(MAX_WIDTH));
+            category_cards(ui, ctx, s, category);
+        });
 }
 
 /// The log level, the folders and the reset.
@@ -638,6 +749,46 @@ mod tests {
         harness.get_by_role_and_label(role, label).scroll_to_me();
         harness.run();
         harness.get_by_role_and_label(role, label).click();
+    }
+
+    fn page_by_category() -> egui_kittest::Harness<'static, World> {
+        let world = World::new(Collections::default(), LibraryView::default());
+        crate::ui::pages::test_support::harness_by_category(world, |ui, world| world.page(ui, show))
+    }
+
+    #[test]
+    fn settings_open_on_general_and_show_one_category_at_a_time() {
+        let mut harness = page_by_category();
+        let en = |key: &str| harness.state().english(key);
+        let (language, equalizer, category) = (
+            en("settings-language"),
+            en("settings-equalizer-on"),
+            en("settings-cat-equalizer"),
+        );
+        let has = |harness: &egui_kittest::Harness<'_, World>, role, label: &str| {
+            harness.query_by_role_and_label(role, label).is_some()
+        };
+        assert!(has(&harness, Role::ComboBox, &language), "General first");
+        assert!(!has(&harness, Role::CheckBox, &equalizer));
+        harness
+            .get_by_role_and_label(Role::Button, &category)
+            .click();
+        harness.run();
+        assert!(has(&harness, Role::CheckBox, &equalizer));
+        assert!(!has(&harness, Role::ComboBox, &language));
+    }
+
+    #[test]
+    fn every_category_can_be_opened() {
+        let mut harness = page_by_category();
+        for category in Category::ALL {
+            let name = harness.state().english(category.key());
+            harness.get_by_role_and_label(Role::Button, &name).click();
+            harness.run();
+            let id = Id::unique(CATEGORY_ID);
+            let shown: Option<Category> = harness.ctx.data(|data| data.get_temp(id));
+            assert_eq!(shown, Some(category), "{name}");
+        }
     }
 
     fn page() -> egui_kittest::Harness<'static, World> {

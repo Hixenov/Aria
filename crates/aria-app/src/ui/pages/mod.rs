@@ -27,6 +27,7 @@ use aria_library::{Collections, FolderId, PlaylistId, SoundId, TrackId};
 use eframe::egui::Ui;
 
 pub use self::local_music::{LibraryView, Scope, SortKey, Tab, TrackView};
+pub use self::settings::show_every_category;
 
 use crate::{
     artwork::ArtworkTextures,

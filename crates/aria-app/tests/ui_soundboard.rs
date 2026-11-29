@@ -84,7 +84,10 @@ fn page(route: Route, settings: Settings, sounds: Vec<SoundView>) -> Harness<'st
     };
     Harness::builder()
         .with_size(SIZE)
-        .with_context_setup(fonts::install)
+        .with_context_setup(|ctx| {
+            fonts::install(ctx);
+            aria_app::ui::pages::show_every_category(ctx);
+        })
         .build_ui_state(
             |ui, page: &mut Page| {
                 let library = LibraryView::default();
@@ -338,8 +341,18 @@ fn the_volume_slider_sends_set_sound_volume_on_release() {
 
 // The Soundboard card of Settings.
 
+/// Brings the combo box `combo` into view: the settings page is taller than the window, and a
+/// list opened out of sight cannot be clicked.
+fn scroll_to_combo(harness: &mut Harness<'_, Page>, combo: &str) {
+    harness
+        .get_by_role_and_label(Role::ComboBox, combo)
+        .scroll_to_me();
+    harness.run();
+}
+
 /// Opens the combo box `combo` and picks `option`.
 fn choose(harness: &mut Harness<'_, Page>, combo: &str, option: &str) {
+    scroll_to_combo(harness, combo);
     harness.get_by_role_and_label(Role::ComboBox, combo).click();
     harness.run();
     harness
@@ -366,6 +379,7 @@ fn saved(harness: &Harness<'_, Page>) -> Option<Settings> {
 fn the_second_device_list_includes_none() {
     let mut harness = settings_page(Settings::default());
     let label = en("settings-sound-device");
+    scroll_to_combo(&mut harness, &label);
     harness
         .get_by_role_and_label(Role::ComboBox, &label)
         .click();
@@ -413,6 +427,7 @@ fn choosing_a_target_updates_settings() {
 fn the_target_has_three_choices_and_starts_on_my_device() {
     let mut harness = settings_page(Settings::default());
     let label = en("settings-sound-target");
+    scroll_to_combo(&mut harness, &label);
     let combo = harness.get_by_role_and_label(Role::ComboBox, &label);
     assert_eq!(
         combo.accesskit_node().value().as_deref(),
@@ -504,6 +519,7 @@ fn ctrl_9_is_settings_and_ctrl_0_is_soundboard() {
     );
     let mut harness = Harness::builder()
         .with_size(SIZE)
+        .with_context_setup(aria_app::ui::pages::show_every_category)
         .build_ui_state(|ui, app: &mut AriaApp| app.show(ui), app);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
     harness.run();
@@ -527,6 +543,7 @@ fn the_sidebar_has_a_soundboard_entry() {
     );
     let mut harness = Harness::builder()
         .with_size(SIZE)
+        .with_context_setup(aria_app::ui::pages::show_every_category)
         .build_ui_state(|ui, app: &mut AriaApp| app.show(ui), app);
     harness.run();
     harness
