@@ -66,6 +66,8 @@ pub enum LyricsState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LyricsAnswer {
     pub identity: String,
+    /// Whether LRCLIB was allowed for the question this answers.
+    pub online: bool,
     pub state: LyricsState,
 }
 
@@ -99,7 +101,7 @@ impl LyricsDeps {
 }
 
 /// The running service. Dropping it ends the thread once it has answered what it was asking;
-/// nobody waits for that (a question to LRCLIB takes at most its 10 s timeout).
+/// nobody waits for that (one track takes at most two questions to LRCLIB, of 10 s each).
 pub struct LyricsService {
     requests: Sender<LyricsRequest>,
     answers: Receiver<LyricsAnswer>,
@@ -153,6 +155,7 @@ fn run(
         let state = find(deps, &client, &request);
         let answer = LyricsAnswer {
             identity: request.track.identity.clone(),
+            online: request.online,
             state,
         };
         if outbox.send(answer).is_err() {
@@ -488,6 +491,7 @@ mod tests {
             answers,
             vec![LyricsAnswer {
                 identity: "track".to_owned(),
+                online: false,
                 state: LyricsState::NotAsked
             }]
         );

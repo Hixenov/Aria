@@ -7,8 +7,8 @@ use aria_core::i18n::Localizer;
 use aria_core::lyrics_service::{LyricsSource, LyricsState};
 use aria_lyrics::{Lyrics, SyncedLine, lrc::current_line};
 use eframe::egui::{
-    Align, Button, Id, Label, Layout, Panel, RichText, ScrollArea, Sense, TextStyle, TextWrapMode,
-    Ui, vec2,
+    self, Align, Button, Id, Label, Layout, Panel, RichText, ScrollArea, Sense, TextStyle,
+    TextWrapMode, Ui, vec2,
 };
 
 use super::{right_panel, surface_frame};
@@ -165,12 +165,14 @@ fn synced(
                 } else {
                     RichText::new(text).size(size).color(p.text_muted)
                 };
-                let response = ui.add(
-                    Label::new(rich)
-                        .wrap_mode(TextWrapMode::Wrap)
-                        .selectable(false)
-                        .sense(Sense::click()),
-                );
+                let response = ui
+                    .add(
+                        Label::new(rich)
+                            .wrap_mode(TextWrapMode::Wrap)
+                            .selectable(false)
+                            .sense(Sense::click()),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 if response.clicked() {
                     out.push(LyricsAction::Seek(line.at_ms));
                 }

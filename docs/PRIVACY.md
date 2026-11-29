@@ -223,7 +223,8 @@ disconnect, it makes no request to Spotify or anyone else.
   Nothing is sent for them.
 - **From LRCLIB, only if you allow it.** While "Look up lyrics online" is on (Settings, General;
   off by default, or the "Look up on LRCLIB" button), Aria asks LRCLIB (`https://lrclib.net`)
-  for a track that has no lyrics of its own, when its lyrics show. It sends the title, the
+  for a track that has no lyrics of its own, when its lyrics show on screen (not while Aria is
+  minimized or in the tray). It sends the title, the
   artist, the album and the length in seconds, and says it is Aria and which version. LRCLIB
   sees your IP address, as any website does. It is asked about Spotify tracks the same way.
 - **What is kept.** LRCLIB's answers, in Aria's cache folder under `lyrics/`, one small file

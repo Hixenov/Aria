@@ -92,3 +92,28 @@ fn a_track_without_lyrics_has_none() {
     assert_eq!(read_local_lyrics(&path), None);
     assert_eq!(read_local_lyrics(&dir.path().join("missing.mp3")), None);
 }
+
+#[test]
+fn old_and_utf16_lrc_files_are_read_in_their_own_encoding() {
+    use aria_library::decode_text;
+    // "Привет мир" in Windows-1251.
+    let cp1251 = [0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2, 0x20, 0xEC, 0xE8, 0xF0];
+    assert_eq!(decode_text(&cp1251), "Привет мир");
+    assert_eq!(decode_text(b"[00:01.00]caf\xE9"), "[00:01.00]café");
+    let mut utf16 = vec![0xFF, 0xFE];
+    for unit in "[00:01.00]Ёлка".encode_utf16() {
+        utf16.extend(unit.to_le_bytes());
+    }
+    assert_eq!(decode_text(&utf16), "[00:01.00]Ёлка");
+    assert_eq!(decode_text("\u{feff}Да".as_bytes()), "Да");
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(dir.path(), "tone.mp3", None);
+    let mut file = b"[00:01.00]".to_vec();
+    file.extend(cp1251);
+    fs::write(path.with_extension("lrc"), file).unwrap();
+    assert_eq!(
+        read_local_lyrics(&path).as_deref(),
+        Some("[00:01.00]Привет мир")
+    );
+}

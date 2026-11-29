@@ -19,8 +19,10 @@ pub fn parse(text: &str) -> Option<Lyrics> {
     let mut plain: Vec<&str> = Vec::new();
     for line in text.lines() {
         let line = line.trim_end_matches('\r');
-        plain.push(line);
         let (times, rest, meta) = tags(line);
+        if meta.is_none() {
+            plain.push(line);
+        }
         if let Some((key, value)) = meta {
             if key.eq_ignore_ascii_case("offset")
                 && let Ok(value) = value.trim().parse::<i64>()
@@ -90,7 +92,7 @@ fn tags(line: &str) -> (Vec<u64>, &str, Option<(&str, &str)>) {
             }
             None => break,
         }
-        rest = &inner[end + 1..];
+        rest = inner[end + 1..].trim_start();
     }
     (times, rest, None)
 }
@@ -271,6 +273,16 @@ mod tests {
         assert_eq!(
             parse("[Chorus]\nla la"),
             Some(Lyrics::Plain("[Chorus]\nla la".to_owned()))
+        );
+    }
+
+    #[test]
+    fn spaces_between_tags_and_metadata_in_plain_text() {
+        let lines = synced("[00:01.00] [00:02.00]Twice");
+        assert_eq!(lines, vec![line(1_000, "Twice"), line(2_000, "Twice")]);
+        assert_eq!(
+            parse("[ar:Band]\n[ti:Song]\nJust words"),
+            Some(Lyrics::Plain("Just words".to_owned()))
         );
     }
 

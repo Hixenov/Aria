@@ -590,7 +590,8 @@ impl AriaApp {
     /// While the lyrics show, asks for those of what plays whenever it changes (or LRCLIB was
     /// just allowed), and takes the answers in.
     fn run_lyrics(&mut self, ctx: &egui::Context) {
-        if !(self.settings.right_panel_open && self.panel_lyrics) {
+        let shown = !self.hidden && self.window_shown != Some(false);
+        if !(self.settings.right_panel_open && self.panel_lyrics && shown) {
             return;
         }
         let Some(deps) = &self.deps.lyrics else {
@@ -610,8 +611,10 @@ impl AriaApp {
             .map(aria_core::lyrics_service::LyricsService::answers)
             .unwrap_or_default();
         for answer in answers {
-            let asked = self.lyrics.asked.as_ref().map(|(identity, _)| identity);
-            if asked == Some(&answer.identity) {
+            let asked = self.lyrics.asked.as_ref();
+            if asked.is_some_and(|(identity, online)| {
+                *identity == answer.identity && *online == answer.online
+            }) {
                 self.lyrics.state = Some(answer.state);
             }
         }
@@ -633,8 +636,15 @@ impl AriaApp {
         }
         let spotify = self.spotify.active == aria_core::event::ActivePlayer::Spotify;
         // Spotify names every artist; LRCLIB knows a track by its first.
+        let first_artist = || {
+            let playback = self.spotify.playback.as_ref()?;
+            let Some(aria_core::NowItem::Track(track)) = &playback.state.item else {
+                return None;
+            };
+            track.artists.first().cloned()
+        };
         let artist = if spotify {
-            now.artist.split(", ").next().unwrap_or_default().to_owned()
+            first_artist().unwrap_or_else(|| now.artist.clone())
         } else {
             now.artist.clone()
         };
@@ -661,6 +671,7 @@ impl AriaApp {
     fn lyrics_action(&mut self, ctx: &egui::Context, action: LyricsAction) {
         match action {
             LyricsAction::Seek(at_ms) => {
+                self.settle_until = ctx.input(|input| input.time) + SETTLE_FOR;
                 if self.spotify.active == aria_core::event::ActivePlayer::Spotify {
                     self.send(Command::Spotify(SpotifyRequest::Seek(at_ms)));
                 } else {

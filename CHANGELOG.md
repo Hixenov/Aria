@@ -18,6 +18,8 @@ Phase 5 begins. Checked with automated tests only: LRCLIB is tested against a lo
 - **Where lyrics come from, in order:** a `.lrc` file beside the track (`Song.lrc` for `Song.flac`), the lyrics in the track's tags, and then LRCLIB (lrclib.net), a free public lyrics database. LRCLIB is asked only once you allow it.
 - **"Look up lyrics online"** (Settings, General, off by default). While it is off, a track without lyrics of its own offers one button, "Look up on LRCLIB", which says what is sent: the title, the artist, the album and the length. Turning it on is the same as that button.
 - LRCLIB's answers are kept in Aria's cache folder (`lyrics/`), so a track is asked about once; "not found" is asked again after a week.
+- `.lrc` files in UTF-16, Windows-1251 (Cyrillic) or Windows-1252 are read as well as UTF-8.
+- Nothing is looked up while Aria is minimized or in the tray.
 
 ### Changed
 

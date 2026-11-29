@@ -25,7 +25,7 @@ pub use collections::{
 };
 pub use db::{Library, Opened};
 pub use error::LibraryError;
-pub use lyrics::read_local_lyrics;
+pub use lyrics::{decode_text, read_local_lyrics};
 pub use m3u::{M3uEntry, parse_m3u, write_m3u};
 pub use migrations::SCHEMA_VERSION;
 pub use model::{ArtworkId, Folder, FolderId, Quality, QueueRecord, Track, TrackId};
