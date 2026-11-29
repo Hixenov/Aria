@@ -19,13 +19,15 @@ The last part of Phase 4. Checked with automated tests only: no notification has
 ### Changed
 
 - Version 0.4.4. A new setting, `notify_track_change`.
-- On Windows, Aria registers its name and icon for notifications under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\io.github.hixenov.aria` the first time it shows one, and writes its icon as `notification-icon.png` into its cache folder. Uninstalling removes that key.
+- On Windows, Aria registers its name and icon for notifications under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\io.github.hixenov.aria` at the first notification of each run, and writes its icon as `notification-icon.png` into its cache folder. Uninstalling removes that key; a portable Aria leaves it.
+- While Aria is minimized or in the tray, it asks Spotify what plays every 15 seconds for the notifications too, not only for the system media controls.
 - New dependencies: on Windows the `windows` crate's notification parts (0.62, already used to build Aria); on Linux `notify-rust` 4.18 (MIT OR Apache-2.0); on macOS `mac-notification-sys` 0.6 (MIT OR Apache-2.0).
 
 ### Limits
 
 - No cover for Spotify tracks: Windows can't show a web image in a notification from a program without a package.
-- macOS keeps every notification instead of replacing the last one, and a click there or on Linux does what the system does by default.
+- macOS keeps every notification instead of replacing the last one, and a click there or on Linux does what the system does by default. On macOS notifications only come from `Aria.app`, never from the bare program.
+- A Spotify track changed elsewhere (on a phone) while Aria is minimized is told up to 15 seconds late.
 
 ## [0.4.3] - 2026-11-27 (start with the system)
 

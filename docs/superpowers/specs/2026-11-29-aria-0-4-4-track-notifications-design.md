@@ -45,7 +45,13 @@ on without switching to Aria.
   freedesktop notification service; `transient` so it isn't kept in a history.
 - **macOS.** `mac-notification-sys` 0.6.15 with the bundle id `io.github.hixenov.aria`, so it
   is never sent in another app's name.
-- Showing happens on a worker thread, never on the UI thread.
+- On Linux and macOS showing happens on a worker thread, never on the UI thread. On Windows a
+  toast is made and shown on the UI thread (a few milliseconds; WinRT is ready there because
+  winit initializes OLE for drag and drop).
+- Corrected after the final review: the first track seen counts as the starting one (the
+  queue comes back a few frames after start); a pending track's count starts over while
+  nothing plays; Spotify is polled while minimized for the notifications too; on Linux the last
+  handle is kept; macOS only names itself from inside `Aria.app`.
 
 ## Non-goals
 

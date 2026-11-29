@@ -818,7 +818,8 @@ impl AriaApp {
     }
 
     /// While the window is minimized the backend stops polling Spotify, yet the system's media
-    /// controls still show it: ask now and then, and when the track should have ended.
+    /// controls still show it and track notifications tell its changes: ask now and then, and
+    /// when the track should have ended.
     fn refresh_spotify_while_minimized(
         &mut self,
         ctx: &egui::Context,
@@ -826,7 +827,10 @@ impl AriaApp {
     ) {
         const PERIOD: Duration = Duration::from_secs(15);
         let spotify = self.spotify.active == aria_core::event::ActivePlayer::Spotify;
-        if self.media.is_none() || self.window_shown != Some(false) || !spotify {
+        // The media controls show what plays, and track notifications tell when it changes.
+        let watching = self.media.is_some()
+            || (self.settings.notify_track_change && self.deps.notifications.is_some());
+        if !watching || self.window_shown != Some(false) || !spotify {
             self.spotify_refreshed_at = None;
             return;
         }
@@ -3279,6 +3283,18 @@ mod tests {
             assert!(app.mini.is_open());
             change_track(&mut app);
             assert!(shown.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn spotify_is_asked_while_minimized_for_notifications_alone() {
+            let (mut app, _shown, _clicks) = app_with(true);
+            app.spotify.active = aria_core::event::ActivePlayer::Spotify;
+            app.window_shown = Some(false);
+            app.refresh_spotify_while_minimized(&egui::Context::default(), None);
+            assert_eq!(
+                sent_like(&app, &Command::Spotify(SpotifyRequest::Refresh)),
+                1
+            );
         }
 
         #[test]

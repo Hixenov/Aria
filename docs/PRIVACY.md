@@ -223,9 +223,10 @@ disconnect, it makes no request to Spotify or anyone else.
   default) and Aria is in the background, each new track's title, artist and album, and its
   cover when it is a local file, go to the system's notifications. The system may keep them in
   its notification center, as it does for any app.
-- **What is written on Windows.** The first notification registers Aria's name and icon under
-  `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\io.github.hixenov.aria`, and Aria's icon
-  is written as `notification-icon.png` into its cache folder. Uninstalling removes the key.
+- **What is written on Windows.** The first notification of each run registers Aria's name and
+  icon under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\io.github.hixenov.aria`, and
+  Aria's icon is written as `notification-icon.png` into its cache folder. Uninstalling removes
+  the key. A portable Aria writes it too, outside `AriaData`, and nothing removes it then.
 - **Nothing is sent anywhere** for it.
 
 ## Start with the system (since 0.4.3)

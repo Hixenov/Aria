@@ -83,7 +83,7 @@ pub fn cover_path(url: &str) -> Option<PathBuf> {
 /// Decides when a track change is told.
 #[derive(Debug, Default)]
 pub struct TrackWatch {
-    /// Whether [`TrackWatch::step`] has run: the track there at the first step is not new.
+    /// Whether a track has been seen: the first one is not new.
     started: bool,
     /// The last track seen, playing or not.
     seen: Option<String>,
@@ -93,17 +93,25 @@ pub struct TrackWatch {
 
 impl TrackWatch {
     /// Looks at what plays now. Returns the notification to show, once, when a new track has
-    /// played for [`SETTLE`] while Aria is in the `background`. A change seen while Aria is in
-    /// front is never told later.
+    /// played for [`SETTLE`]: told if Aria is in the `background` at that moment, dropped if
+    /// not. The first track seen is the one Aria started with (its queue comes back paused, a
+    /// little after the first frame), and is not told.
     pub fn step(
         &mut self,
         now: Option<&NowPlaying>,
         background: bool,
         at: Instant,
     ) -> Option<TrackNote> {
+        let Some(now) = now else {
+            // Nothing plays: a pending track waits, but its count starts over, so nothing is
+            // due (and nothing wakes the window) until it plays again.
+            if let Some((_, since)) = &mut self.pending {
+                *since = None;
+            }
+            return None;
+        };
         let first = !self.started;
         self.started = true;
-        let now = now?;
         if self.seen.as_deref() != Some(now.identity.as_str()) {
             self.seen = Some(now.identity.clone());
             self.pending = (!first).then(|| (now.identity.clone(), None));
@@ -158,6 +166,49 @@ pub fn xml_escape(text: &str) -> String {
         }
     }
     out
+}
+
+/// Escapes text for the markup freedesktop notification bodies may have: only `&`, `<` and
+/// `>`, which servers without markup show as they are anyway.
+pub fn markup_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Whether `exe` runs from inside an `.app` bundle whose `Info.plist` says it is Aria
+/// ([`APP_ID`]).
+#[cfg(any(test, target_os = "macos"))]
+pub fn in_aria_bundle(exe: &Path) -> bool {
+    let Some(macos) = exe.parent() else {
+        return false;
+    };
+    let Some(contents) = macos.parent() else {
+        return false;
+    };
+    let bundle = contents.parent();
+    let names_fit = macos.file_name().is_some_and(|name| name == "MacOS")
+        && contents.file_name().is_some_and(|name| name == "Contents")
+        && bundle
+            .and_then(Path::extension)
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
+    if !names_fit {
+        return false;
+    }
+    let Ok(plist) = std::fs::read_to_string(contents.join("Info.plist")) else {
+        return false;
+    };
+    let Some((_, after)) = plist.split_once("<key>CFBundleIdentifier</key>") else {
+        return false;
+    };
+    let Some(value) = after
+        .trim_start()
+        .strip_prefix("<string>")
+        .and_then(|rest| rest.split_once("</string>"))
+    else {
+        return false;
+    };
+    value.0.trim() == APP_ID
 }
 
 /// A `file:///` URI for a local path, as a toast's image source.
@@ -249,12 +300,19 @@ impl Worker {
             .name("aria-notify".to_owned())
             .spawn(move || {
                 let mut backend = backend::Backend::default();
+                let mut failed = false;
                 while let Ok(mut note) = rx.recv() {
                     while let Ok(newer) = rx.try_recv() {
                         note = newer;
                     }
-                    if let Err(error) = backend.show(&note) {
-                        tracing::warn!(%error, "a track notification could not be shown");
+                    match backend.show(&note) {
+                        Ok(()) => failed = false,
+                        Err(error) => {
+                            if !failed {
+                                tracing::warn!(%error, "a track notification could not be shown");
+                            }
+                            failed = true;
+                        }
                     }
                 }
             });
@@ -277,16 +335,17 @@ impl ShowNote for Worker {
 /// Linux and the BSDs: the freedesktop notification service.
 #[cfg(all(unix, not(target_os = "macos")))]
 mod backend {
-    use super::{TrackNote, xml_escape};
-    use notify_rust::{Hint, Notification, Urgency};
+    use super::{TrackNote, file_uri, markup_escape};
+    use notify_rust::{Hint, Notification, NotificationHandle, Urgency};
 
     /// The desktop entry and icon name Aria is installed under (`packaging/linux`).
     const DESKTOP_ENTRY: &str = "aria";
 
     #[derive(Default)]
     pub struct Backend {
-        /// The last notification's id, which the next one replaces.
-        last: Option<u32>,
+        /// The last notification, which the next one replaces. Kept, with its connection, so
+        /// the server doesn't take Aria for gone and close it.
+        last: Option<NotificationHandle>,
     }
 
     impl Backend {
@@ -295,20 +354,20 @@ mod backend {
             notification
                 .appname(crate::APP_NAME)
                 .summary(&note.title)
-                .body(&xml_escape(&note.body))
+                .body(&markup_escape(&note.body))
                 .icon(DESKTOP_ENTRY)
                 .hint(Hint::DesktopEntry(DESKTOP_ENTRY.to_owned()))
                 .hint(Hint::Transient(true))
                 .hint(Hint::SuppressSound(true))
                 .urgency(Urgency::Low);
             if let Some(image) = &note.image {
-                notification.image_path(&image.to_string_lossy());
+                notification.image_path(&file_uri(image));
             }
-            if let Some(id) = self.last {
-                notification.id(id);
+            if let Some(last) = &self.last {
+                notification.id(last.id());
             }
             let handle = notification.show().map_err(|error| error.to_string())?;
-            self.last = Some(handle.id());
+            self.last = Some(handle);
             Ok(())
         }
     }
@@ -327,7 +386,12 @@ mod backend {
     impl Backend {
         pub fn show(&mut self, note: &TrackNote) -> Result<(), String> {
             if !self.named {
-                // Never sent in another app's name: Aria's bundle id, or nothing.
+                // Never sent in another app's name. mac-notification-sys hooks the bundle id
+                // before it checks it, so it is only asked from Aria's own bundle.
+                let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+                if !super::in_aria_bundle(&exe) {
+                    return Err("Aria is not running from Aria.app".to_owned());
+                }
                 mac_notification_sys::set_application(APP_ID).map_err(|error| error.to_string())?;
                 self.named = true;
             }
@@ -649,17 +713,44 @@ mod tests {
         let b = track("b", true);
         at(&mut watch, t0, 100, Some(&b), true);
         assert_eq!(at(&mut watch, t0, 200, None, true), None);
-        assert!(at(&mut watch, t0, 1700, Some(&b), true).is_some());
+        assert_eq!(
+            at(&mut watch, t0, 1700, Some(&b), true),
+            None,
+            "the count started over"
+        );
+        assert!(at(&mut watch, t0, 3200, Some(&b), true).is_some());
     }
 
     #[test]
-    fn a_track_after_an_empty_start_is_new() {
+    fn nothing_playing_leaves_nothing_due() {
+        let t0 = Instant::now();
+        let mut watch = TrackWatch::default();
+        at(&mut watch, t0, 0, Some(&track("a", true)), true);
+        at(&mut watch, t0, 100, Some(&track("b", true)), true);
+        // A podcast episode, or the queue cleared, before "b" was told.
+        for ms in [5_000, 60_000] {
+            assert_eq!(at(&mut watch, t0, ms, None, true), None);
+            assert_eq!(
+                watch.due_in(t0 + Duration::from_millis(ms)),
+                None,
+                "nothing to wake for"
+            );
+        }
+    }
+
+    #[test]
+    fn the_track_restored_after_an_empty_start_is_not_new() {
         let t0 = Instant::now();
         let mut watch = TrackWatch::default();
         at(&mut watch, t0, 0, None, true);
+        // The queue comes back paused, and is then played from the tray.
+        at(&mut watch, t0, 50, Some(&track("a", false)), true);
         let a = track("a", true);
-        at(&mut watch, t0, 100, Some(&a), true);
-        assert!(at(&mut watch, t0, 1700, Some(&a), true).is_some());
+        at(&mut watch, t0, 9_000, Some(&a), true);
+        assert_eq!(at(&mut watch, t0, 12_000, Some(&a), true), None);
+        let b = track("b", true);
+        at(&mut watch, t0, 13_000, Some(&b), true);
+        assert!(at(&mut watch, t0, 15_000, Some(&b), true).is_some());
     }
 
     #[test]
@@ -781,6 +872,38 @@ mod tests {
             crate::icon::PNG,
             "a stale icon is rewritten"
         );
+    }
+
+    #[test]
+    fn markup_escape_leaves_quotes_alone() {
+        assert_eq!(
+            markup_escape("Tom & \"Jerry\" <3 'x'"),
+            "Tom &amp; \"Jerry\" &lt;3 'x'"
+        );
+    }
+
+    #[test]
+    fn only_aria_s_own_bundle_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let contents = dir.path().join("Aria.app").join("Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        let exe = contents.join("MacOS").join("aria");
+        assert!(!in_aria_bundle(&exe), "no Info.plist");
+        let plist = |id: &str| {
+            format!("<dict>\n  <key>CFBundleIdentifier</key>\n  <string>{id}</string>\n</dict>")
+        };
+        std::fs::write(contents.join("Info.plist"), plist("com.example.other")).unwrap();
+        assert!(!in_aria_bundle(&exe), "another app's id");
+        std::fs::write(contents.join("Info.plist"), plist(APP_ID)).unwrap();
+        assert!(in_aria_bundle(&exe));
+        assert!(!in_aria_bundle(&dir.path().join("aria")), "a bare binary");
+        let loose = dir
+            .path()
+            .join("Aria")
+            .join("Contents")
+            .join("MacOS")
+            .join("aria");
+        assert!(!in_aria_bundle(&loose), "not in an .app");
     }
 
     #[test]
