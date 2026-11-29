@@ -113,7 +113,8 @@ pub fn spectrum(samples: &[f32], rate: u32, bars: usize) -> Vec<f32> {
         let from = edge(bar as f32 / bars as f32);
         let to = edge((bar + 1) as f32 / bars as f32);
         // At least the nearest bin, so narrow low bands still read something.
-        let first = (from / bin_hz).floor() as usize;
+        // Never the DC bin: an offset in a file must not light the lowest bar.
+        let first = ((from / bin_hz).floor() as usize).max(1);
         let last = ((to / bin_hz).ceil() as usize).max(first + 1).min(n / 2);
         let peak = (first..last)
             .map(|bin| (re[bin] * re[bin] + im[bin] * im[bin]).sqrt())

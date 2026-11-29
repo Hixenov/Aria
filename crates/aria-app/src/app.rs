@@ -161,6 +161,12 @@ const VISUALIZER_BARS: usize = 48;
 /// How fast a bar falls, in its full height a second.
 const VISUALIZER_FALL: f32 = 1.6;
 
+/// How long without new samples counts as silence: longer than an audio period, so bars
+/// don't sag between the callbacks of an output with large periods.
+const VISUALIZER_QUIET_AFTER: f64 = 0.1;
+/// A gap this long between updates (the view closed, Spotify played) starts the bars afresh.
+const VISUALIZER_STALE_AFTER: f64 = 0.25;
+
 /// The visualizer's bars: they jump up with the music and fall back slowly.
 #[derive(Default)]
 struct Visualizer {
@@ -169,6 +175,9 @@ struct Visualizer {
     written: u64,
     /// When the bars were last updated, in egui's seconds.
     at: Option<f64>,
+    /// When new samples last came, and the spectrum they gave.
+    heard_at: Option<f64>,
+    heard: Vec<f32>,
     samples: Vec<f32>,
 }
 
@@ -178,17 +187,30 @@ impl Visualizer {
             self.levels = vec![0.0; VISUALIZER_BARS];
             self.samples = vec![0.0; aria_audio::scope::SCOPE_LEN];
         }
-        let dt = self.at.map_or(0.0, |at| (now - at).clamp(0.0, 0.25)) as f32;
+        let gap = self.at.map_or(f64::INFINITY, |at| now - at);
+        if gap >= VISUALIZER_STALE_AFTER {
+            // Bars from an earlier song must not show again.
+            self.levels.fill(0.0);
+            self.heard.clear();
+            self.heard_at = None;
+        }
+        let dt = gap.clamp(0.0, VISUALIZER_STALE_AFTER) as f32;
         self.at = Some(now);
         let written = scope.latest(&mut self.samples);
-        let fresh = written != self.written;
-        self.written = written;
-        let heard = if fresh {
-            aria_audio::scope::spectrum(&self.samples, scope.rate(), VISUALIZER_BARS)
-        } else {
-            vec![0.0; VISUALIZER_BARS]
-        };
-        for (level, heard) in self.levels.iter_mut().zip(heard) {
+        if written != self.written {
+            self.written = written;
+            self.heard = aria_audio::scope::spectrum(&self.samples, scope.rate(), VISUALIZER_BARS);
+            self.heard_at = Some(now);
+        }
+        let quiet = self
+            .heard_at
+            .is_none_or(|at| now - at >= VISUALIZER_QUIET_AFTER);
+        for (index, level) in self.levels.iter_mut().enumerate() {
+            let heard = if quiet {
+                0.0
+            } else {
+                self.heard.get(index).copied().unwrap_or(0.0)
+            };
             *level = heard.max(*level - VISUALIZER_FALL * dt);
         }
     }
@@ -3414,18 +3436,39 @@ mod tests {
             viz.update(&scope, 0.0);
             let loudest = viz.levels.iter().fold(0.0_f32, |a, b| a.max(*b));
             assert!(loudest > 0.8, "the tone shows: {loudest}");
+            // A frame between two audio callbacks: the bars hold.
+            viz.update(&scope, 0.016);
+            let held = viz.levels.iter().fold(0.0_f32, |a, b| a.max(*b));
+            assert!((held - loudest).abs() < 1e-6, "{held} vs {loudest}");
             // Nothing new plays: the bars fall, all the way within a second.
-            viz.update(&scope, 0.25);
+            let mut at = 0.016;
+            for _ in 0..10 {
+                at += 0.02;
+                viz.update(&scope, at);
+            }
             let falling = viz.levels.iter().fold(0.0_f32, |a, b| a.max(*b));
             assert!(falling < loudest && falling > 0.0, "{falling}");
-            for step in 2..=8 {
-                viz.update(&scope, f64::from(step) * 0.25);
+            for _ in 0..60 {
+                at += 0.02;
+                viz.update(&scope, at);
             }
             assert!(viz.levels.iter().all(|level| *level == 0.0));
         }
 
         #[test]
-        fn the_full_screen_record_gets_bars_only_for_local_playback_with_the_setting() {
+        fn bars_from_an_earlier_song_never_show_again() {
+            let scope = Scope::new();
+            scope.set_rate(48_000);
+            let mut viz = Visualizer::default();
+            tone(&scope, 4_096);
+            viz.update(&scope, 0.0);
+            // The view closes for a while; nothing new plays when it opens again.
+            viz.update(&scope, 30.0);
+            assert!(viz.levels.iter().all(|level| *level == 0.0));
+        }
+
+        #[test]
+        fn the_app_takes_the_scope_and_shows_bars_by_default() {
             let scope = Scope::new();
             let deps = AppDeps {
                 scope: Some(Arc::clone(&scope)),

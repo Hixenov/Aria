@@ -534,7 +534,6 @@ pub fn finish_key(finish: VinylFinish) -> &'static str {
     }
 }
 
-/// The mode's background, from the theme: a warm paper white, or a dark warm grey.
 /// The spectrum as bars standing on the bottom edge, behind everything else: a fifth of the
 /// height at most, faint enough to stay out of the way.
 fn draw_spectrum(
@@ -566,6 +565,7 @@ fn draw_spectrum(
     }
 }
 
+/// The mode's background, from the theme: a warm paper white, or a dark warm grey.
 fn background(dark: bool) -> Color32 {
     if dark {
         Color32::from_rgb(28, 26, 27)
