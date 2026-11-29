@@ -5,6 +5,20 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-11-30 (the tray window)
+
+Asked for by the user. Checked with automated tests only: nobody has right-clicked the real tray icon yet. See `docs/testing/0.5.6-manual-check.md`.
+
+### Added
+
+- **The tray window** (Windows). A right click on Aria's tray icon opens a small window over it instead of the plain menu: the cover, the title and the artist, the volume, previous / play-pause / next with the seek bar, and "Open Aria", "Mini player" and "Quit". It follows the colour scheme, works while Aria waits in the tray, and closes when you click elsewhere or press Esc. A left click still shows or hides Aria.
+  - It works for Spotify too: the controls act on whatever the player bar shows.
+
+### Changed
+
+- Version 0.5.6.
+- On Windows the tray icon has no menu any more: its window has all the menu had. On macOS and Linux the menu stays as it was.
+
 ## [0.5.5] - 2026-11-29 (queue: play now, shuffle)
 
 Checked with automated tests only; nobody has tried it in the real window yet. See `docs/testing/0.5.5-manual-check.md`.

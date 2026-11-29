@@ -6,9 +6,8 @@ use std::path::Path;
 
 use aria_core::TrackId;
 use eframe::egui::{
-    self, Align, Button, Context, CornerRadius, Frame, Label, Layout, Margin, Pos2, Rect,
-    RichText, Stroke, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2,
-    vec2,
+    self, Align, Button, Context, CornerRadius, Frame, Label, Layout, Margin, Pos2, Rect, RichText,
+    Stroke, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2,
 };
 
 use crate::ui::layout::player_bar::{self, PlayerAction, PlayerBar};
@@ -202,7 +201,10 @@ fn body(
                 if ui.add(Button::new(bar.tr.tr("tray-popup-show"))).clicked() {
                     out.push(PopupAction::ShowMain);
                 }
-                if ui.add(Button::new(bar.tr.tr("player-mini-player"))).clicked() {
+                if ui
+                    .add(Button::new(bar.tr.tr("player-mini-player")))
+                    .clicked()
+                {
                     out.push(PopupAction::ToggleMini);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

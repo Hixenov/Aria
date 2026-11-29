@@ -385,7 +385,7 @@ fn outer_position(place: [f32; 2], ppp: f32) -> Pos2 {
 }
 
 /// The cover filling `rect`, cropped to its shape; without one, the placeholder.
-fn paint_cover(painter: &Painter, rect: Rect, shown: &Shown, p: &Palette) {
+pub(crate) fn paint_cover(painter: &Painter, rect: Rect, shown: &Shown, p: &Palette) {
     match shown.large.as_ref().or(shown.small.as_ref()) {
         Some(texture) => paint_filled(painter, rect, texture),
         None => {

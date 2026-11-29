@@ -388,6 +388,8 @@ pub struct AriaApp {
     panel_lyrics: bool,
     /// The visualizer's bars, as last drawn.
     visualizer: Visualizer,
+    /// The window a right click on the tray icon opens.
+    tray_popup: crate::ui::tray_popup::TrayPopup,
     /// The lyrics of what plays.
     lyrics: LyricsWatch,
     /// Starting Aria again would show a hidden window. Where a tray may have no host to draw
@@ -505,6 +507,7 @@ impl AriaApp {
             track_note_failed: false,
             panel_lyrics: false,
             visualizer: Visualizer::default(),
+            tray_popup: crate::ui::tray_popup::TrayPopup::default(),
             lyrics: LyricsWatch::default(),
             cannot_hide: false,
             can_relaunch,
@@ -606,11 +609,13 @@ impl AriaApp {
             // the textures and glyphs of this frame go up with the last window painted.
             self.run_hotkeys(&ctx);
             self.show_mini(&ctx, &palette);
+            self.show_tray_popup(&ctx, &palette);
             return;
         }
         if self.hidden {
-            // In the tray: nothing to draw.
+            // In the tray: nothing of the main window to draw.
             self.run_hotkeys(&ctx);
+            self.show_tray_popup(&ctx, &palette);
             return;
         }
         if self.vinyl.is_open() && !self.vinyl.follow_os(&ctx) {
@@ -618,6 +623,7 @@ impl AriaApp {
             self.show_vinyl(ui, &ctx, &palette);
             self.run_hotkeys(&ctx);
             self.toasts.show(&ctx, &self.localizer, &palette);
+            self.show_tray_popup(&ctx, &palette);
             return;
         }
         // The player bar goes first so it spans the full width of the window.
@@ -632,6 +638,72 @@ impl AriaApp {
         self.toasts.show(&ctx, &self.localizer, &palette);
         self.show_drop_hint(&ctx, &palette);
         self.show_mini(&ctx, &palette);
+        self.show_tray_popup(&ctx, &palette);
+    }
+
+    /// The tray window, while it is open: drawn last, after every other window.
+    fn show_tray_popup(&mut self, ctx: &egui::Context, palette: &Palette) {
+        if !self.tray_popup.is_open() {
+            return;
+        }
+        let now = NowPlaying::of(&self.player, self.playing_snapshot(), &self.localizer);
+        let local = self.player.current.and_then(|id| {
+            self.playing_snapshot()
+                .track(id)
+                .map(|track| (id, track.path.clone()))
+        });
+        let position_ms = self.clock.as_ref().map_or(0, |clock| {
+            player_bar::position_ms(clock.read(), &self.player)
+        });
+        let idle = aria_core::spotify_service::SpotifyPlayback {
+            state: aria_core::PlaybackState {
+                device: None,
+                item: None,
+                progress_ms: 0,
+                playing: false,
+                shuffle: false,
+                repeat: aria_core::RepeatState::Off,
+            },
+            at: std::time::Instant::now(),
+        };
+        let spotify = (self.spotify.active == ActivePlayer::Spotify)
+            .then(|| self.spotify.playback.as_deref().unwrap_or(&idle));
+        let actions = {
+            let mut bar = PlayerBar {
+                tr: &self.localizer,
+                palette,
+                view: &self.player,
+                now: now.as_ref(),
+                position_ms,
+                settings: &self.settings,
+                queue_open: false,
+                lyrics_open: false,
+                mini_open: self.mini.is_open(),
+                artwork: self.artwork.as_mut(),
+                collections: &self.collections,
+                spotify,
+                spotify_devices: None,
+                covers: Some(&mut self.covers),
+                spotify_ui: Some(&self.spotify),
+            };
+            self.tray_popup.show(
+                ctx,
+                &mut bar,
+                local.as_ref().map(|(id, path)| (*id, path.as_path())),
+            )
+        };
+        for action in actions {
+            use crate::ui::tray_popup::PopupAction;
+            match action {
+                PopupAction::Player(action) => self.handle_player_action(ctx, action),
+                PopupAction::ShowMain => {
+                    self.show_main_window(ctx);
+                    self.main_window_asked += 1;
+                }
+                PopupAction::ToggleMini => self.toggle_mini(ctx),
+                PopupAction::Quit => self.quit(ctx),
+            }
+        }
     }
 
     /// What [`eframe::App::logic`] does: it runs before every drawn frame, and alone while the
@@ -951,6 +1023,15 @@ impl AriaApp {
             TrayEvent::Next => self.send(Command::Next),
             TrayEvent::Previous => self.send(Command::Previous),
             TrayEvent::Quit => self.quit(ctx),
+            TrayEvent::Popup { x, y } => {
+                let ppp = ctx.pixels_per_point().max(0.1);
+                let screen = ctx
+                    .input(|i| i.viewport().monitor_size)
+                    .unwrap_or(egui::vec2(1920.0, 1080.0));
+                let click = egui::pos2(x as f32 / ppp, y as f32 / ppp);
+                self.tray_popup
+                    .open(crate::ui::tray_popup::place(click, screen));
+            }
         }
     }
 
@@ -5480,6 +5561,45 @@ mod tests {
             h.run_steps(2);
             assert!(!h.state().settings.vinyl_lyrics);
             assert!(h.query_by_label("Second line").is_none());
+        }
+
+        #[test]
+        fn a_right_click_on_the_tray_opens_its_window_and_its_buttons_work() {
+            let mut h = harness();
+            let ctx = h.ctx.clone();
+            h.state_mut().tray_action(
+                &ctx,
+                crate::tray::TrayEvent::Popup { x: 1800, y: 1060 },
+                false,
+            );
+            h.run_steps(2);
+            assert!(h.state().tray_popup.is_open());
+            assert!(h.query_by_label(&en("tray-popup-nothing")).is_some());
+            // The bar has a mini-player button too; the tray window is drawn last.
+            let label = en("player-mini-player");
+            let buttons: Vec<_> = h.get_all_by_role_and_label(Role::Button, &label).collect();
+            let Some(button) = buttons.last() else {
+                panic!("no mini-player button");
+            };
+            button.click();
+            h.run_steps(2);
+            assert!(h.state().mini.is_open());
+            assert!(!h.state().tray_popup.is_open(), "it closes once used");
+        }
+
+        #[test]
+        fn quit_in_the_tray_window_quits() {
+            let mut h = harness();
+            let ctx = h.ctx.clone();
+            h.state_mut().tray_action(
+                &ctx,
+                crate::tray::TrayEvent::Popup { x: 400, y: 400 },
+                false,
+            );
+            h.run_steps(2);
+            click(&mut h, &en("tray-quit"));
+            assert!(h.state().quitting);
+            assert!(!h.state().tray_popup.is_open());
         }
 
         #[test]

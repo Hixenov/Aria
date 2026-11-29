@@ -319,6 +319,8 @@ mod tests {
         "tray-next",
         "tray-previous",
         "tray-quit",
+        "tray-popup-show",
+        "tray-popup-nothing",
         "settings-playback",
         "settings-output-device",
         "settings-device-system-default",

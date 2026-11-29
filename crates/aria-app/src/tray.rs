@@ -40,6 +40,12 @@ pub enum TrayEvent {
     Previous,
     /// Quit for real, whatever "Close to tray" says.
     Quit,
+    /// Open the tray window over the icon (since 0.5.6, on Windows): a right click at this
+    /// place on the screen, in physical pixels.
+    Popup {
+        x: i32,
+        y: i32,
+    },
 }
 
 /// The menu's words, in Aria's language.
@@ -169,6 +175,16 @@ fn icon_event(event: &TrayIconEvent, clicks: &ClickState) -> Option<TrayEvent> {
             button_state: MouseButtonState::Up,
             ..
         } => (!clicks.after_double.swap(false, Ordering::Relaxed)).then_some(TrayEvent::Toggle),
+        // On Windows a right click opens Aria's own window instead of a menu.
+        TrayIconEvent::Click {
+            button: MouseButton::Right,
+            button_state: MouseButtonState::Up,
+            position,
+            ..
+        } if cfg!(windows) => Some(TrayEvent::Popup {
+            x: position.x.round() as i32,
+            y: position.y.round() as i32,
+        }),
         _ => None,
     }
 }
@@ -258,9 +274,14 @@ impl SystemTray {
             }
         }));
 
-        let icon = TrayIconBuilder::new()
-            .with_id(NAME)
-            .with_menu(Box::new(menu))
+        let builder = TrayIconBuilder::new().with_id(NAME);
+        // On Windows the right click opens Aria's tray window, so the icon has no menu there.
+        let builder = if cfg!(windows) {
+            builder
+        } else {
+            builder.with_menu(Box::new(menu))
+        };
+        let icon = builder
             .with_tooltip(&state.tooltip)
             .with_icon(image)
             .with_menu_on_left_click(cfg!(target_os = "macos"))
@@ -395,10 +416,12 @@ mod tests {
             icon_event(&click(MouseButton::Left, MouseButtonState::Down), &clicks),
             None
         );
-        assert_eq!(
-            icon_event(&click(MouseButton::Right, MouseButtonState::Up), &clicks),
-            None
-        );
+        let right = icon_event(&click(MouseButton::Right, MouseButtonState::Up), &clicks);
+        if cfg!(windows) {
+            assert_eq!(right, Some(TrayEvent::Popup { x: 0, y: 0 }));
+        } else {
+            assert_eq!(right, None, "elsewhere the menu opens");
+        }
     }
 
     #[cfg(not(target_os = "macos"))]
