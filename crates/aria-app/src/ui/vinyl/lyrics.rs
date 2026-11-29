@@ -2,11 +2,11 @@
 //! the music goes, the current one lit in the middle; plain lyrics scroll.
 
 use aria_core::i18n::Localizer;
-use aria_core::lyrics_service::LyricsState;
+use aria_core::lyrics_service::{LyricsSource, LyricsState};
 use aria_lyrics::{Lyrics, SyncedLine, lrc::current_line};
 use eframe::egui::{
-    self, Align, Button, Id, Label, Layout, Rect, RichText, ScrollArea, Sense, TextWrapMode, Ui,
-    UiBuilder, pos2, vec2,
+    self, Align, Button, FontId, Id, Label, Layout, Rect, RichText, ScrollArea, Sense,
+    TextWrapMode, Ui, UiBuilder, pos2, vec2,
 };
 
 use crate::ui::theme::{Palette, fonts::semibold};
@@ -39,17 +39,24 @@ pub fn show(
     rect: Rect,
     lyrics: &VinylLyrics<'_>,
 ) -> Option<LyricsClick> {
-    let size = (rect.height() / 16.0).clamp(18.0, 32.0);
+    let size = (rect.height() / 16.0)
+        .min(rect.width() / 16.0)
+        .clamp(16.0, 32.0);
     match lyrics.state {
         None => {
             note(ui, rect, &tr.tr("lyrics-looking"), p, size);
             None
         }
-        Some(LyricsState::Found(Lyrics::Synced(lines), _)) => {
-            synced(ui, p, rect, lines, lyrics.position_ms, size)
+        Some(LyricsState::Found(Lyrics::Synced(lines), source)) => {
+            let (body, credit_rect) = split_credit(rect, *source);
+            let clicked = synced(ui, p, body, lines, lyrics.position_ms, size);
+            credit(ui, tr, p, credit_rect);
+            clicked
         }
-        Some(LyricsState::Found(Lyrics::Plain(text), _)) => {
-            plain(ui, p, rect, text, size);
+        Some(LyricsState::Found(Lyrics::Plain(text), source)) => {
+            let (body, credit_rect) = split_credit(rect, *source);
+            plain(ui, p, body, text, size);
+            credit(ui, tr, p, credit_rect);
             None
         }
         Some(LyricsState::Instrumental) => {
@@ -80,7 +87,8 @@ pub fn show(
 }
 
 /// The synced lines: the current one in the middle, lit, the others fading with their
-/// distance from it. A change of line glides; a click on a line plays from there.
+/// distance from it. Long lines wrap. A change of line glides; a jump (a new track, a seek)
+/// snaps. A click on a line plays from there.
 fn synced(
     ui: &mut Ui,
     p: &Palette,
@@ -91,61 +99,84 @@ fn synced(
 ) -> Option<LyricsClick> {
     let current = current_line(lines, position_ms);
     let target = current.map_or(-1.0, |index| index as f32);
-    let shown =
-        ui.ctx()
-            .animate_value_with_time(Id::unique("aria_vinyl_lyrics_line"), target, GLIDE);
-    let step = size * 1.9;
-    let centre = rect.center().y;
-    let from = current.unwrap_or(0).saturating_sub(AROUND + 1);
-    let to = (current.unwrap_or(0) + AROUND + 2).min(lines.len());
-    let painter_clip = ui.clip_rect().intersect(rect);
+    let id = Id::unique("aria_vinyl_lyrics_line");
+    let mut shown = ui.ctx().animate_value_with_time(id, target, GLIDE);
+    if (target - shown).abs() > 1.5 {
+        shown = ui.ctx().animate_value_with_time(id, target, 0.0);
+    }
+    let anchor = current.unwrap_or(0);
+    let from = anchor.saturating_sub(AROUND);
+    let to = (anchor + AROUND + 1).min(lines.len());
+    let gap = size * 0.7;
+    // Each line's font, colour and measured height, wrapped to the column.
+    let laid: Vec<(usize, RichText, f32)> = (from..to)
+        .map(|index| {
+            let line = &lines[index];
+            let lit = current == Some(index);
+            let text = if line.text.is_empty() {
+                "♪"
+            } else {
+                &line.text
+            };
+            let distance = (index as f32 - shown).abs();
+            let fade = (1.0 - distance / (AROUND as f32 + 1.0)).clamp(0.0, 1.0);
+            let (font, colour) = if lit {
+                (semibold(size * 1.15), p.text)
+            } else {
+                (
+                    FontId::proportional(size),
+                    p.text_muted.gamma_multiply(0.35 + 0.65 * fade),
+                )
+            };
+            let height = ui
+                .painter()
+                .layout(text.to_owned(), font.clone(), colour, rect.width())
+                .size()
+                .y;
+            (index, RichText::new(text).font(font).color(colour), height)
+        })
+        .collect();
+    // Stack them around the anchor line, whose middle is the column's middle, then move the
+    // stack by how far the glide still has to go.
+    let mut tops = vec![0.0_f32; laid.len()];
+    let anchor_at = anchor - from;
+    let anchor_height = laid.get(anchor_at).map_or(size, |(_, _, h)| *h);
+    let mut y = rect.center().y - anchor_height / 2.0;
+    for i in (0..anchor_at).rev() {
+        y -= laid[i].2 + gap;
+        tops[i] = y;
+    }
+    let mut y = rect.center().y - anchor_height / 2.0;
+    for (i, top) in tops.iter_mut().enumerate().skip(anchor_at) {
+        *top = y;
+        y += laid[i].2 + gap;
+    }
+    let step = anchor_height + gap;
+    let glide = (target - shown) * step;
+    let clip = ui.clip_rect().intersect(rect);
     let mut clicked = None;
-    for (index, line) in lines.iter().enumerate().take(to).skip(from) {
-        let offset = index as f32 - shown;
-        let distance = offset.abs();
-        if distance > AROUND as f32 + 0.5 {
-            continue;
-        }
-        let lit = current == Some(index);
-        let text = if line.text.is_empty() {
-            "♪"
-        } else {
-            &line.text
-        };
-        let fade = (1.0 - distance / (AROUND as f32 + 1.0)).clamp(0.0, 1.0);
-        let colour = if lit {
-            p.text
-        } else {
-            p.text_muted.gamma_multiply(0.35 + 0.65 * fade)
-        };
-        let rich = if lit {
-            RichText::new(text)
-                .font(semibold(size * 1.15))
-                .color(colour)
-        } else {
-            RichText::new(text).size(size).color(colour)
-        };
-        let y = centre + offset * step;
-        let line_rect = Rect::from_center_size(pos2(rect.center().x, y), vec2(rect.width(), step));
-        if !painter_clip.intersects(line_rect) {
+    for ((index, rich, height), top) in laid.into_iter().zip(tops) {
+        let line_rect =
+            Rect::from_min_size(pos2(rect.left(), top + glide), vec2(rect.width(), height));
+        if !clip.intersects(line_rect) {
             continue;
         }
         let mut child = ui.new_child(
             UiBuilder::new()
                 .max_rect(line_rect)
-                .layout(Layout::left_to_right(Align::Center)),
+                .layout(Layout::top_down(Align::Min)),
         );
-        child.set_clip_rect(painter_clip);
+        child.set_clip_rect(clip);
         let response = child
             .add(
                 Label::new(rich)
-                    .wrap_mode(TextWrapMode::Truncate)
+                    .wrap_mode(TextWrapMode::Wrap)
                     .selectable(false)
                     .sense(Sense::click()),
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if response.clicked() {
-            clicked = Some(LyricsClick::Seek(line.at_ms));
+            clicked = Some(LyricsClick::Seek(lines[index].at_ms));
         }
     }
     clicked
@@ -165,12 +196,44 @@ fn plain(ui: &mut Ui, p: &Palette, rect: Rect, text: &str, size: f32) {
     });
 }
 
-/// A short message in the middle of the column.
+/// The column without, and the row for, "Lyrics from LRCLIB" when they came from there.
+fn split_credit(rect: Rect, source: LyricsSource) -> (Rect, Option<Rect>) {
+    if source != LyricsSource::Lrclib {
+        return (rect, None);
+    }
+    let row = 24.0;
+    let body = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - row));
+    let credit = Rect::from_min_max(pos2(rect.left(), rect.bottom() - row), rect.max);
+    (body, Some(credit))
+}
+
+fn credit(ui: &mut Ui, tr: &Localizer, p: &Palette, rect: Option<Rect>) {
+    let Some(rect) = rect else {
+        return;
+    };
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+        let text = RichText::new(tr.tr("lyrics-from-lrclib"))
+            .small()
+            .color(p.text_muted);
+        ui.add(Label::new(text).selectable(false));
+    });
+}
+
+/// The part of the column a message goes in: from two fifths down, so it sits about the
+/// middle.
+fn message_rect(rect: Rect) -> Rect {
+    Rect::from_min_max(
+        pos2(rect.left(), rect.top() + rect.height() * 0.4),
+        rect.max,
+    )
+}
+
+/// A short message about the middle of the column.
 fn note(ui: &mut Ui, rect: Rect, text: &str, p: &Palette, size: f32) {
     ui.scope_builder(
         UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::top_down(Align::Min).with_main_align(Align::Center)),
+            .max_rect(message_rect(rect))
+            .layout(Layout::top_down(Align::Min)),
         |ui| {
             ui.add(
                 Label::new(RichText::new(text).size(size * 0.8).color(p.text_muted))
@@ -193,8 +256,8 @@ fn offer(
     let mut clicked = None;
     ui.scope_builder(
         UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::top_down(Align::Min).with_main_align(Align::Center)),
+            .max_rect(message_rect(rect))
+            .layout(Layout::top_down(Align::Min)),
         |ui| {
             ui.add(
                 Label::new(RichText::new(message).color(p.text_muted))

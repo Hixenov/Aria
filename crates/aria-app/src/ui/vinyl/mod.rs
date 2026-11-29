@@ -322,7 +322,7 @@ impl VinylMode {
         let dark = parts.input.dark;
         let strip = Rect::from_min_max(pos2(screen.left(), screen.bottom() - STRIP), screen.max);
         let top = Rect::from_min_max(
-            pos2(screen.right() - 140.0, screen.top()),
+            pos2(screen.right() - 200.0, screen.top()),
             pos2(screen.right(), screen.top() + 64.0),
         );
         ui.scope_builder(UiBuilder::new().max_rect(screen), |ui| {
@@ -352,12 +352,15 @@ impl VinylMode {
                     {
                         parts.out.push(VinylAction::Close);
                     }
-                    let words = parts.bar.tr.tr("player-lyrics");
-                    let button = IconButton::new(icons::QUOTES, &words, &p)
-                        .size(40.0, 22.0)
-                        .selected(parts.input.lyrics.is_some());
-                    if ui.add(button).clicked() {
-                        parts.out.push(VinylAction::ToggleLyrics);
+                    // Only where there is room for the lyrics beside the record.
+                    if layout(screen).lyrics.is_some() {
+                        let words = parts.bar.tr.tr("player-lyrics");
+                        let button = IconButton::new(icons::QUOTES, &words, &p)
+                            .size(40.0, 22.0)
+                            .selected(parts.input.lyrics.is_some());
+                        if ui.add(button).clicked() {
+                            parts.out.push(VinylAction::ToggleLyrics);
+                        }
                     }
                     let name = parts.bar.tr.tr("vinyl-finish");
                     let button = IconButton::new(icons::PALETTE, &name, &p)

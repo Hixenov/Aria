@@ -1558,6 +1558,7 @@ impl AriaApp {
         let spotify = (self.spotify.active == ActivePlayer::Spotify)
             .then(|| self.spotify.playback.as_deref().unwrap_or(&idle));
         let show_bars = self.settings.visualizer && self.spotify.active != ActivePlayer::Spotify;
+        let lyrics_position = self.now_playing().map_or(0, |now| now.position_ms);
         let now_s = ctx.input(|input| input.time);
         if show_bars && let Some(scope) = &self.deps.scope {
             self.visualizer.update(scope, now_s);
@@ -1574,7 +1575,12 @@ impl AriaApp {
                 .vinyl_lyrics
                 .then_some(crate::ui::vinyl::lyrics::VinylLyrics {
                     state: self.lyrics.state.as_ref(),
-                    position_ms,
+                    // Spotify's position while the bar shows Spotify, the engine's otherwise.
+                    position_ms: if self.spotify.active == ActivePlayer::Spotify {
+                        lyrics_position
+                    } else {
+                        position_ms
+                    },
                 }),
         };
         let actions = {
@@ -5414,6 +5420,43 @@ mod tests {
             h.get_by_label("Third line").click();
             h.run_steps(2);
             assert_eq!(sent_like(h.state(), &Command::Seek(3_000)), 1);
+        }
+
+        #[test]
+        fn spotify_lyrics_in_full_screen_follow_spotify() {
+            let mut h = harness();
+            with_lyrics(&mut h);
+            {
+                let app = h.state_mut();
+                app.spotify.active = aria_core::event::ActivePlayer::Spotify;
+                app.spotify.playback =
+                    Some(Arc::new(aria_core::spotify_service::SpotifyPlayback {
+                        state: aria_core::PlaybackState {
+                            device: None,
+                            item: Some(aria_core::NowItem::Track(aria_core::SpTrack {
+                                uri: Some("spotify:track:t1".to_owned()),
+                                name: "Tune".to_owned(),
+                                artists: vec!["Bo".to_owned()],
+                                album: "EP".to_owned(),
+                                album_uri: None,
+                                duration_ms: 180_000,
+                                image: None,
+                                image_large: None,
+                            })),
+                            progress_ms: 2_500,
+                            playing: false,
+                            shuffle: false,
+                            repeat: aria_core::RepeatState::Off,
+                        },
+                        at: Instant::now(),
+                    }));
+            }
+            key(&mut h, egui::Key::F11, egui::Modifiers::NONE);
+            // At 2.5 s the second line is lit: it is drawn in the lit font, larger than the
+            // others.
+            let second = h.get_by_label("Second line").rect().height();
+            let third = h.get_by_label("Third line").rect().height();
+            assert!(second > third, "{second} vs {third}");
         }
 
         #[test]

@@ -14,7 +14,8 @@ Asked for by the user. Checked with automated tests only; nobody has watched it 
 - **Lyrics in the full-screen record.** Beside the record, the synced lines glide up as the music plays: the current line large and lit in the middle, the ones before and after fading out. A click on a line plays from there. Plain lyrics scroll, and the column says when it is looking, when nothing was found, when a track is instrumental, or offers LRCLIB just as the right panel does.
   - The lyrics button among the full-screen controls (top right, beside the record's colours) hides or shows them, and Aria remembers it.
   - They come from the same places as the right panel's lyrics: the track's `.lrc` file, its tags, then LRCLIB only once you allow it.
-  - On a window too narrow for a column beside the record, they don't show.
+  - Long lines wrap rather than being cut; lyrics from LRCLIB say so under the column; a Spotify track's lines follow Spotify's position.
+  - On a window too narrow for a column beside the record, they don't show, and the button is not there.
 
 ### Changed
 
