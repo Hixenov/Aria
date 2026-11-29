@@ -9,7 +9,7 @@ mod spotify;
 
 use aria_core::{
     i18n::Localizer,
-    settings::{Language, LogLevel, Rgb, Settings, Theme, UpdateChecks},
+    settings::{Language, LogLevel, Rgb, Scheme, Settings, Theme, UpdateChecks},
     update_service::{UpdateRequest, UpdateStatus},
 };
 use aria_library::FolderId;
@@ -137,10 +137,15 @@ fn general(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
             theme_switch(ui, tr, p, &mut s.theme);
         });
         divider(ui);
-        let dark = Palette::dark().accent;
+        let scheme = tr.tr("settings-scheme");
+        row(ui, p, &scheme, |ui| {
+            scheme_combo(ui, tr, &scheme, &mut s.scheme)
+        });
+        divider(ui);
+        let dark = Palette::of(s.scheme, true).accent;
         accent_row(ui, tr, p, "settings-accent-dark", dark, &mut s.accent_dark);
         divider(ui);
-        let light = Palette::light().accent;
+        let light = Palette::of(s.scheme, false).accent;
         accent_row(
             ui,
             tr,
@@ -363,6 +368,25 @@ fn log_level_combo(ui: &mut Ui, tr: &Localizer, name: &str, level: &mut LogLevel
 }
 
 /// Dark, Light and System side by side, the current one filled with the accent.
+/// The colour scheme menu, each name in its own accent for the theme shown now.
+fn scheme_combo(ui: &mut Ui, tr: &Localizer, name: &str, scheme: &mut Scheme) {
+    let dark = ui.visuals().dark_mode;
+    ComboBox::from_id_salt("aria_scheme")
+        .selected_text(tr.tr(scheme.key()))
+        .show_ui(ui, |ui| {
+            for choice in Scheme::ALL {
+                let accent = Palette::of(choice, dark).accent;
+                let label = RichText::new(tr.tr(choice.key())).color(accent);
+                let response = ui.selectable_label(*scheme == choice, label);
+                if response.clicked() {
+                    *scheme = choice;
+                }
+            }
+        })
+        .response
+        .accessible_name(name);
+}
+
 fn theme_switch(ui: &mut Ui, tr: &Localizer, p: &Palette, theme: &mut Theme) {
     let mut choices = THEMES;
     if ui.layout().main_dir() == Direction::RightToLeft {
@@ -668,6 +692,24 @@ mod tests {
             panic!("expected one UpdateSettings, got {:?}", harness.state().out);
         };
         assert_eq!(settings.equalizer.bands, equalizer::PRESETS[4].bands);
+    }
+
+    #[test]
+    fn a_colour_scheme_is_chosen_from_its_menu() {
+        let mut harness = page();
+        let label = harness.state().english("settings-scheme");
+        click_on(&mut harness, Role::ComboBox, &label);
+        harness.run();
+        let forest = harness.state().english("scheme-forest");
+        harness
+            .get_by_role(Role::ListBox)
+            .get_by_role_and_label(Role::Button, &forest)
+            .click();
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert_eq!(settings.scheme, Scheme::Forest);
     }
 
     #[test]

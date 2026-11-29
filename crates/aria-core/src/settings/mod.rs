@@ -60,6 +60,45 @@ impl Language {
     }
 }
 
+/// The colour scheme (since 0.5.4): each has a dark and a light palette, which the theme
+/// chooses between.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Scheme {
+    /// Aria's own: teal on neutral greys.
+    #[default]
+    Teal,
+    Midnight,
+    Forest,
+    Sunset,
+    Rose,
+    Graphite,
+}
+
+impl Scheme {
+    /// Every scheme, in the order the menu lists them.
+    pub const ALL: [Scheme; 6] = [
+        Scheme::Teal,
+        Scheme::Midnight,
+        Scheme::Forest,
+        Scheme::Sunset,
+        Scheme::Rose,
+        Scheme::Graphite,
+    ];
+
+    /// The message id of its name.
+    pub fn key(self) -> &'static str {
+        match self {
+            Scheme::Teal => "scheme-teal",
+            Scheme::Midnight => "scheme-midnight",
+            Scheme::Forest => "scheme-forest",
+            Scheme::Sunset => "scheme-sunset",
+            Scheme::Rose => "scheme-rose",
+            Scheme::Graphite => "scheme-graphite",
+        }
+    }
+}
+
 /// Color theme.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -493,6 +532,9 @@ pub struct Settings {
     pub language: Option<Language>,
     /// Color theme.
     pub theme: Theme,
+    /// The colour scheme (since 0.5.4).
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub scheme: Scheme,
     /// Accent override for the dark theme.
     #[serde(deserialize_with = "lenient_rgb")]
     pub accent_dark: Option<Rgb>,
@@ -672,6 +714,7 @@ impl Default for Settings {
             equalizer: EqualizerSettings::default(),
             visualizer: true,
             vinyl_lyrics: true,
+            scheme: Scheme::Teal,
         }
     }
 }
@@ -808,6 +851,15 @@ mod tests {
         assert!(Settings::default().vinyl_lyrics);
         let off: Settings = toml::from_str("vinyl_lyrics = false").unwrap();
         assert!(!off.vinyl_lyrics);
+    }
+
+    #[test]
+    fn the_scheme_defaults_to_teal_and_reads_any_name() {
+        assert_eq!(Settings::default().scheme, Scheme::Teal);
+        let rose: Settings = toml::from_str("scheme = \"rose\"").unwrap();
+        assert_eq!(rose.scheme, Scheme::Rose);
+        let odd: Settings = toml::from_str("scheme = \"plaid\"").unwrap();
+        assert_eq!(odd.scheme, Scheme::Teal);
     }
 
     #[test]

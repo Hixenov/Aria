@@ -2378,6 +2378,7 @@ impl AriaApp {
         let old = mem::replace(&mut self.settings, new.sanitized());
         let new = &self.settings;
         if old.theme != new.theme
+            || old.scheme != new.scheme
             || old.accent_dark != new.accent_dark
             || old.accent_light != new.accent_light
         {

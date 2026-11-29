@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-11-29 (colour schemes)
+
+Checked with automated tests only: every scheme's colours are measured against the WCAG AA contrast rules, in dark and light. Nobody has looked at them on a real screen yet. See `docs/testing/0.5.4-manual-check.md`.
+
+### Added
+
+- **Colour schemes** (Settings, General, "Colour scheme"): Teal (Aria's own, as before), Midnight, Forest, Sunset, Rose and Graphite. Each has a dark and a light palette, and the theme switch (dark, light, system) chooses between them as before. The menu shows each name in its own accent.
+  - Your own accent colours, if you set any, still apply on top of whichever scheme you choose; the accent rows' defaults follow the scheme.
+
+### Changed
+
+- Version 0.5.4. A new setting, `scheme` (Teal by default, so nothing changes until you choose another).
+
 ## [0.5.3] - 2026-11-29 (lyrics in full screen)
 
 Asked for by the user. Checked with automated tests only; nobody has watched it on a real screen yet. See `docs/testing/0.5.3-manual-check.md`.

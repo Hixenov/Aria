@@ -1,6 +1,6 @@
 //! Color tokens. The only place color literals are allowed.
 
-use aria_core::settings::{Rgb, Settings};
+use aria_core::settings::{Rgb, Scheme, Settings};
 use eframe::egui::{self, Color32};
 
 /// Semantic color tokens for one theme.
@@ -60,6 +60,127 @@ impl Palette {
         }
     }
 
+    /// The base palette of `scheme`, dark or light.
+    pub const fn of(scheme: Scheme, dark: bool) -> Self {
+        // bg, surface, raised, border, text, muted, accent, danger
+        let c: [Color32; 8] = match (scheme, dark) {
+            (Scheme::Teal, true) => return Self::dark(),
+            (Scheme::Teal, false) => return Self::light(),
+            (Scheme::Midnight, true) => [
+                rgb(0x0E, 0x12, 0x20),
+                rgb(0x15, 0x1A, 0x2C),
+                rgb(0x1D, 0x23, 0x38),
+                rgb(0x2A, 0x31, 0x50),
+                rgb(0xE6, 0xE9, 0xF2),
+                rgb(0x9A, 0xA2, 0xBC),
+                rgb(0x6C, 0x8C, 0xFF),
+                rgb(0xE5, 0x48, 0x4D),
+            ],
+            (Scheme::Midnight, false) => [
+                rgb(0xF5, 0xF7, 0xFD),
+                rgb(0xFF, 0xFF, 0xFF),
+                rgb(0xEC, 0xEF, 0xF8),
+                rgb(0xD5, 0xDA, 0xEA),
+                rgb(0x14, 0x18, 0x26),
+                rgb(0x58, 0x60, 0x79),
+                rgb(0x3A, 0x5B, 0xD9),
+                rgb(0xC6, 0x28, 0x28),
+            ],
+            (Scheme::Forest, true) => [
+                rgb(0x0F, 0x15, 0x12),
+                rgb(0x16, 0x1E, 0x19),
+                rgb(0x1E, 0x28, 0x22),
+                rgb(0x2A, 0x37, 0x2F),
+                rgb(0xE5, 0xEC, 0xE7),
+                rgb(0x98, 0xA6, 0x9D),
+                rgb(0x5C, 0xC2, 0x7A),
+                rgb(0xE5, 0x48, 0x4D),
+            ],
+            (Scheme::Forest, false) => [
+                rgb(0xF5, 0xF8, 0xF5),
+                rgb(0xFF, 0xFF, 0xFF),
+                rgb(0xEB, 0xF0, 0xEC),
+                rgb(0xD3, 0xDD, 0xD6),
+                rgb(0x13, 0x1A, 0x15),
+                rgb(0x56, 0x64, 0x5A),
+                rgb(0x2E, 0x7D, 0x46),
+                rgb(0xC6, 0x28, 0x28),
+            ],
+            (Scheme::Sunset, true) => [
+                rgb(0x17, 0x12, 0x0F),
+                rgb(0x1F, 0x18, 0x14),
+                rgb(0x29, 0x20, 0x1A),
+                rgb(0x3A, 0x2D, 0x24),
+                rgb(0xF0, 0xE8, 0xE2),
+                rgb(0xA8, 0x9A, 0x90),
+                rgb(0xF0, 0x8A, 0x3C),
+                rgb(0xE5, 0x48, 0x4D),
+            ],
+            (Scheme::Sunset, false) => [
+                rgb(0xFB, 0xF7, 0xF3),
+                rgb(0xFF, 0xFF, 0xFF),
+                rgb(0xF3, 0xEC, 0xE5),
+                rgb(0xE3, 0xD7, 0xCC),
+                rgb(0x1C, 0x16, 0x11),
+                rgb(0x6B, 0x5D, 0x52),
+                rgb(0xA8, 0x50, 0x10),
+                rgb(0xC6, 0x28, 0x28),
+            ],
+            (Scheme::Rose, true) => [
+                rgb(0x17, 0x10, 0x14),
+                rgb(0x1F, 0x16, 0x1B),
+                rgb(0x29, 0x1D, 0x24),
+                rgb(0x3A, 0x2A, 0x33),
+                rgb(0xF0, 0xE6, 0xEB),
+                rgb(0xA8, 0x97, 0x9F),
+                rgb(0xF0, 0x62, 0x92),
+                rgb(0xE5, 0x48, 0x4D),
+            ],
+            (Scheme::Rose, false) => [
+                rgb(0xFC, 0xF6, 0xF8),
+                rgb(0xFF, 0xFF, 0xFF),
+                rgb(0xF4, 0xEA, 0xEE),
+                rgb(0xE6, 0xD5, 0xDC),
+                rgb(0x1C, 0x12, 0x17),
+                rgb(0x6D, 0x58, 0x62),
+                rgb(0xC2, 0x18, 0x5B),
+                rgb(0xC6, 0x28, 0x28),
+            ],
+            (Scheme::Graphite, true) => [
+                rgb(0x11, 0x11, 0x11),
+                rgb(0x18, 0x18, 0x18),
+                rgb(0x20, 0x20, 0x20),
+                rgb(0x2E, 0x2E, 0x2E),
+                rgb(0xED, 0xED, 0xED),
+                rgb(0xA0, 0xA0, 0xA0),
+                rgb(0xBD, 0xBD, 0xBD),
+                rgb(0xE5, 0x48, 0x4D),
+            ],
+            (Scheme::Graphite, false) => [
+                rgb(0xF6, 0xF6, 0xF6),
+                rgb(0xFF, 0xFF, 0xFF),
+                rgb(0xEC, 0xEC, 0xEC),
+                rgb(0xD6, 0xD6, 0xD6),
+                rgb(0x16, 0x16, 0x16),
+                rgb(0x5E, 0x5E, 0x5E),
+                rgb(0x42, 0x42, 0x42),
+                rgb(0xC6, 0x28, 0x28),
+            ],
+        };
+        Self {
+            bg: c[0],
+            surface: c[1],
+            surface_raised: c[2],
+            border: c[3],
+            text: c[4],
+            text_muted: c[5],
+            accent: c[6],
+            accent_hover: c[6],
+            focus: c[6],
+            danger: c[7],
+        }
+    }
+
     /// Applies an optional accent override and derives `accent_hover` and `focus`.
     ///
     /// Dark versus light is decided by the relative luminance of `bg` (below 0.5 is dark).
@@ -81,8 +202,8 @@ impl Palette {
     /// Palette for a theme with the user's per-mode accent override applied.
     pub fn for_theme(theme: egui::Theme, s: &Settings) -> Self {
         match theme {
-            egui::Theme::Dark => Self::dark().with_accent(s.accent_dark),
-            egui::Theme::Light => Self::light().with_accent(s.accent_light),
+            egui::Theme::Dark => Self::of(s.scheme, true).with_accent(s.accent_dark),
+            egui::Theme::Light => Self::of(s.scheme, false).with_accent(s.accent_light),
         }
     }
 
@@ -136,6 +257,52 @@ mod tests {
             assert!(contrast_ratio(p.text, p.surface) >= 4.5);
         }
     }
+    /// Every scheme's palettes, dark and light.
+    fn every_palette() -> Vec<(Scheme, bool, Palette)> {
+        Scheme::ALL
+            .into_iter()
+            .flat_map(|scheme| [true, false].map(|dark| (scheme, dark, Palette::of(scheme, dark))))
+            .collect()
+    }
+
+    #[test]
+    fn every_scheme_meets_the_contrast_rules() {
+        for (scheme, dark, p) in every_palette() {
+            let p = p.with_accent(None);
+            let name = format!("{scheme:?} dark={dark}");
+            assert!(contrast_ratio(p.text, p.bg) >= 7.0, "{name}: text");
+            assert!(contrast_ratio(p.text_muted, p.bg) >= 4.5, "{name}: muted");
+            assert!(
+                contrast_ratio(p.text, p.surface) >= 4.5,
+                "{name}: text on surface"
+            );
+            assert!(contrast_ratio(p.accent, p.bg) >= 3.0, "{name}: accent");
+            assert!(
+                contrast_ratio(p.on_accent(), p.accent) >= 4.5,
+                "{name}: on accent"
+            );
+            assert!(contrast_ratio(p.danger, p.bg) >= 3.0, "{name}: danger");
+            assert_eq!(luminance(p.bg) < 0.5, dark, "{name}: dark or light");
+        }
+    }
+
+    #[test]
+    fn the_scheme_setting_picks_the_palette() {
+        let s = Settings {
+            scheme: Scheme::Forest,
+            ..Settings::default()
+        };
+        assert_eq!(
+            Palette::for_theme(egui::Theme::Dark, &s).bg,
+            Palette::of(Scheme::Forest, true).bg
+        );
+        assert_eq!(
+            Palette::for_theme(egui::Theme::Light, &s).accent,
+            Palette::of(Scheme::Forest, false).accent
+        );
+        assert_eq!(Palette::of(Scheme::Teal, true), Palette::dark());
+    }
+
     #[test]
     fn accent_is_visible_against_bg() {
         for p in [Palette::dark(), Palette::light()] {

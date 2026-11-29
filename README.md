@@ -18,7 +18,7 @@ Aria never decodes Spotify audio itself: Spotify support means your Spotify libr
 control of your Spotify devices, and playback in Spotify's own Web Playback SDK in a browser
 window Aria opens, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
 
-## Status: version 0.5.3
+## Status: version 0.5.4
 
 Every feature below is checked by automated tests on Windows, macOS and Linux in CI. Many have
 not yet been tried by hand on a real desktop; the checks still to do are in
@@ -46,6 +46,7 @@ What Aria does now:
 - **Lyrics** (since 0.5.0; in the full-screen record since 0.5.3). The lyrics button opens them in the right panel, and the full-screen record shows them beside the record, the current line lit in the middle: synced lyrics light the current line and a click on a line plays from there; plain lyrics scroll. They come from a `.lrc` file beside the track (UTF-8, UTF-16, Windows-1251 or -1252), the track's tags, or LRCLIB (lrclib.net), which is asked only once you allow it.
 - **Equalizer** (since 0.5.1). Ten bands from 31 Hz to 16 kHz and a preamp, ±12 dB, with presets (Settings, Equalizer), for local playback. Changes glide in without a click; off, the music is untouched, bit for bit.
 - **Visualizer** (since 0.5.2). 48 spectrum bars along the bottom of the full-screen record move with the music Aria plays; Settings, General can turn them off.
+- **Colour schemes** (since 0.5.4). Teal, Midnight, Forest, Sunset, Rose and Graphite, each dark and light, with your own accent on top if you like.
 - English, Russian and Armenian.
 
 Formats: MP3, FLAC, WAV, AIFF, AAC and ALAC in `.m4a`, Ogg Vorbis and Opus. What changed in each version is in the [changelog](CHANGELOG.md), and the checks for a person are in [docs/testing](docs/testing).
@@ -157,7 +158,7 @@ cargo build --release --locked -p aria-app
 ISCC.exe /DAppVersion=<version> packaging\windows\aria.iss
 ```
 
-It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.5.3). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.5.4). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
 
 The macOS and Linux files of a release are built by `.github/workflows/release.yml` when the release is published.
 
