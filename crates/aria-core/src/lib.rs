@@ -10,6 +10,7 @@ pub mod i18n;
 pub mod instance;
 pub mod library_service;
 pub mod logging;
+pub mod lyrics_service;
 pub mod notice;
 pub mod opened;
 pub mod paths;

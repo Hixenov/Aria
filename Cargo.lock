@@ -237,11 +237,12 @@ dependencies = [
 
 [[package]]
 name = "aria-app"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "aria-core",
  "aria-library",
+ "aria-lyrics",
  "aria-update",
  "eframe",
  "egui_extras",
@@ -267,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "aria-audio"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "aria-audio",
  "cpal",
@@ -284,10 +285,11 @@ dependencies = [
 
 [[package]]
 name = "aria-core"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "aria-audio",
  "aria-library",
+ "aria-lyrics",
  "aria-spotify",
  "aria-update",
  "crossbeam-channel",
@@ -303,6 +305,7 @@ dependencies = [
  "open",
  "serde",
  "serde_json",
+ "sha2",
  "sys-locale",
  "tempfile",
  "thiserror 2.0.21",
@@ -316,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "aria-library"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "aria-audio",
  "image",
@@ -329,8 +332,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aria-lyrics"
+version = "0.5.0"
+dependencies = [
+ "aria-spotify",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "aria-spotify"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",
@@ -348,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "aria-update"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "aria-spotify",
  "hex",

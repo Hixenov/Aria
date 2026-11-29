@@ -188,6 +188,16 @@ fn general(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
         });
         caption(ui, p, &hint, TextStyle::Small);
         divider(ui);
+        let lyrics = tr.tr("settings-lyrics-online");
+        let hint = tr.tr("settings-lyrics-online-hint");
+        row(ui, p, &lyrics, |ui| {
+            let checkbox = Checkbox::without_text(&mut s.lyrics_online);
+            let response = ui.add(checkbox).accessible_name(&*lyrics);
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
+        });
+        caption(ui, p, &hint, TextStyle::Small);
+        divider(ui);
         let media = tr.tr("settings-media-controls");
         let hint = tr.tr("settings-media-controls-hint");
         row(ui, p, &media, |ui| {
@@ -605,6 +615,18 @@ mod tests {
             panic!("expected one UpdateSettings, got {:?}", harness.state().out);
         };
         assert!(!settings.notify_track_change);
+    }
+
+    #[test]
+    fn the_lyrics_online_switch_allows_lrclib() {
+        let mut harness = page();
+        let label = harness.state().english("settings-lyrics-online");
+        click_on(&mut harness, Role::CheckBox, &label);
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert!(settings.lyrics_online);
     }
 
     #[test]

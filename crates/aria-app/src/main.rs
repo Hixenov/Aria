@@ -245,8 +245,10 @@ fn main() -> anyhow::Result<()> {
         // Silent notifications of a new track while Aria is in the background.
         notifications: Some(aria_app::track_notify::system(
             repaint_waker(Arc::clone(&egui_ctx)),
-            cache_dir,
+            cache_dir.clone(),
         )),
+        // Lyrics: the track's own first; LRCLIB only once the user allows it.
+        lyrics: Some(aria_core::lyrics_service::LyricsDeps::system(cache_dir)),
     };
     if let Some(instance) = &deps.instance {
         // Another copy's request wakes the window, minimized or not.

@@ -1,0 +1,19 @@
+[package]
+name = "aria-lyrics"
+description = "Reads LRC lyrics and asks LRCLIB for the lyrics of a track."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+ureq = { workspace = true }
+
+[dev-dependencies]
+aria-spotify = { workspace = true, features = ["test-support"] }

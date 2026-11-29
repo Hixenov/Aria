@@ -228,13 +228,14 @@ fn player_controls_are_disabled() {
         "player-previous",
         "player-next",
         "player-devices",
-        "player-lyrics",
     ] {
         assert!(is_disabled(&harness, &en(key)), "{key} should be disabled");
     }
-    // Queue, shuffle, repeat and mute are settings, and work with nothing loaded.
+    // Queue, lyrics, shuffle, repeat and mute are settings or panels, and work with nothing
+    // loaded.
     for key in [
         "player-queue",
+        "player-lyrics",
         "player-shuffle",
         "player-repeat-off",
         "player-mute",
@@ -246,19 +247,16 @@ fn player_controls_are_disabled() {
 #[test]
 fn disabled_controls_say_when_they_arrive() {
     let mut harness = harness(SIZE);
-    let lyrics = en_phase("player-coming-in", 5);
-    let connect = en("player-devices-connect");
-    for (key, hint) in [("player-devices", connect), ("player-lyrics", lyrics)] {
-        let name = en(key);
-        let control = harness.get_by_role_and_label(Role::Button, &name);
-        assert_eq!(control.accesskit_node().description(), Some(hint.clone()));
-        control.hover();
-        harness.run_steps(4);
-        assert!(
-            harness.query_by_label(&hint).is_some(),
-            "hovering {name} should say {hint:?}"
-        );
-    }
+    let (key, hint) = ("player-devices", en("player-devices-connect"));
+    let name = en(key);
+    let control = harness.get_by_role_and_label(Role::Button, &name);
+    assert_eq!(control.accesskit_node().description(), Some(hint.clone()));
+    control.hover();
+    harness.run_steps(4);
+    assert!(
+        harness.query_by_label(&hint).is_some(),
+        "hovering {name} should say {hint:?}"
+    );
 }
 
 #[test]

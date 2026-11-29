@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// Panel id, unique among the root panels.
-const ID: &str = "aria_right_panel";
+pub(crate) const ID: &str = "aria_right_panel";
 /// Width of the panel.
 pub const WIDTH: f32 = 300.0;
 /// Height of every row of the list, the section headings included, which `show_rows` needs.

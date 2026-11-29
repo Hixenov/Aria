@@ -217,6 +217,18 @@ disconnect, it makes no request to Spotify or anyone else.
   Aria asks Spotify for what plays every 15 seconds, and when the track should have ended, while
   its window is minimized (otherwise it stops asking while minimized).
 
+## Lyrics (since 0.5.0)
+
+- **From your files.** A track's `.lrc` file and its lyrics tags are read when its lyrics show.
+  Nothing is sent for them.
+- **From LRCLIB, only if you allow it.** While "Look up lyrics online" is on (Settings, General;
+  off by default, or the "Look up on LRCLIB" button), Aria asks LRCLIB (`https://lrclib.net`)
+  for a track that has no lyrics of its own, when its lyrics show. It sends the title, the
+  artist, the album and the length in seconds, and says it is Aria and which version. LRCLIB
+  sees your IP address, as any website does. It is asked about Spotify tracks the same way.
+- **What is kept.** LRCLIB's answers, in Aria's cache folder under `lyrics/`, one small file
+  per track named by a hash of what was asked. Deleting that folder is safe.
+
 ## Track notifications (since 0.4.4)
 
 - **What is shown.** While "Notify when the track changes" is on (Settings, General; on by

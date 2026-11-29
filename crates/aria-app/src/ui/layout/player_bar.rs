@@ -5,8 +5,8 @@
 //! the app turns them into commands and settings. While the bar shows Spotify, the transport,
 //! the seek bar, shuffle, repeat and the volume act on Spotify's device, and what Spotify cannot
 //! do from here (the heart, mute, the sleep timer) is disabled. The devices button lists
-//! Spotify's devices while signed in. The lyrics button stays disabled and says which phase
-//! brings it.
+//! Spotify's devices while signed in. The lyrics button opens the right panel on the lyrics
+//! (since 0.5.0).
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
@@ -85,8 +85,6 @@ const REPAINT_EVERY: Duration = Duration::from_millis(250);
 
 /// How long a Spotify volume just set is shown before the device's own is trusted again.
 const VOLUME_SETTLE: Duration = Duration::from_secs(3);
-/// Phase that brings lyrics.
-const LYRICS_PHASE: u8 = 5;
 
 /// What the user did on the bar. The app carries it out.
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +101,8 @@ pub enum PlayerAction {
     /// Go to the next repeat mode: off, all, one.
     CycleRepeat,
     ToggleQueue,
+    /// Open the right panel on the lyrics, or close it if it shows them.
+    ToggleLyrics,
     /// Mark or unmark the current track as a favorite.
     SetFavorite {
         track: TrackId,
@@ -214,6 +214,8 @@ pub struct PlayerBar<'a> {
     pub settings: &'a Settings,
     /// Marks the queue button as on.
     pub queue_open: bool,
+    /// Marks the lyrics button as on.
+    pub lyrics_open: bool,
     /// Marks the mini-player button as on.
     pub mini_open: bool,
     /// Where covers come from. Without it the placeholder shows.
@@ -879,8 +881,12 @@ fn extras(ui: &mut Ui, bar: &PlayerBar<'_>, out: &mut Vec<PlayerAction>) {
     }
 
     let lyrics = tr.tr("player-lyrics");
-    let control = IconButton::new(icons::QUOTES, &lyrics, p).size(button, icon);
-    pending(ui, control, &lyrics, LYRICS_PHASE, tr, p);
+    let control = IconButton::new(icons::QUOTES, &lyrics, p)
+        .size(button, icon)
+        .selected(bar.lyrics_open);
+    if ui.add(control).clicked() {
+        out.push(PlayerAction::ToggleLyrics);
+    }
 
     if bar.spotify.is_some() {
         let name = tr.tr("player-sleep");
@@ -1127,27 +1133,6 @@ fn shown_volume(view: &PlayerView, stored: f32) -> f32 {
     if view.volume_locked { 1.0 } else { stored }
 }
 
-/// Adds `control` disabled, with a tooltip naming it and the phase that brings it.
-fn pending(
-    ui: &mut Ui,
-    control: IconButton<'_>,
-    name: &str,
-    phase: u8,
-    tr: &Localizer,
-    p: &Palette,
-) {
-    let mut args = FluentArgs::new();
-    args.set("phase", phase);
-    let hint = tr.tr_args("player-coming-in", &args);
-    let response = ui.add_enabled(false, control);
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
-    response.on_disabled_hover_ui(|ui| {
-        ui.label(RichText::new(name).color(p.text));
-        ui.label(RichText::new(&*hint).color(p.text_muted));
-    });
-}
-
 /// The sleep timer: a moon that opens its menu, lit while it runs, with what is left beside it.
 fn sleep_timer(ui: &mut Ui, bar: &PlayerBar<'_>, out: &mut Vec<PlayerAction>) {
     let (tr, p) = (bar.tr, bar.palette);
@@ -1292,6 +1277,7 @@ mod tests {
                     position_ms: 0,
                     settings: &settings,
                     queue_open: false,
+                    lyrics_open: false,
                     mini_open: false,
                     artwork: None,
                     collections: &collections,

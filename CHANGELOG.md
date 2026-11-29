@@ -5,6 +5,31 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29 (lyrics)
+
+Phase 5 begins. Checked with automated tests only: LRCLIB is tested against a local fake server, never the real one, and nobody has read lyrics in the real window yet. See `docs/testing/0.5.0-manual-check.md`.
+
+### Added
+
+- **Lyrics.** The player bar's lyrics button, disabled since Phase 1, now opens the right panel on the lyrics of what plays; the queue button goes back to the queue.
+  - Synced lyrics (LRC time tags) light the current line and keep it in view; a click on a line plays from there, for local tracks and Spotify alike.
+  - Plain lyrics scroll as text, and can be selected and copied.
+  - It also says when nothing was found, when a track is instrumental, and when LRCLIB couldn't be reached, with a button to try again.
+- **Where lyrics come from, in order:** a `.lrc` file beside the track (`Song.lrc` for `Song.flac`), the lyrics in the track's tags, and then LRCLIB (lrclib.net), a free public lyrics database. LRCLIB is asked only once you allow it.
+- **"Look up lyrics online"** (Settings, General, off by default). While it is off, a track without lyrics of its own offers one button, "Look up on LRCLIB", which says what is sent: the title, the artist, the album and the length. Turning it on is the same as that button.
+- LRCLIB's answers are kept in Aria's cache folder (`lyrics/`), so a track is asked about once; "not found" is asked again after a week.
+
+### Changed
+
+- Version 0.5.0. A new setting, `lyrics_online`.
+- A new crate, `aria-lyrics`: the LRC reader and the LRCLIB client. No new third-party dependency.
+
+### Limits
+
+- Lyrics show in the right panel only, not in the mini-player or the full-screen record.
+- Word-by-word timings in LRC files are dropped; ID3 `SYLT` synced lyrics are not read (an LRC text in an ordinary lyrics tag is).
+- Spotify tracks get lyrics from LRCLIB only.
+
 ## [0.4.4] - 2026-11-29 (track-change notifications)
 
 The last part of Phase 4. Checked with automated tests only: no notification has been seen on a real desktop yet. See `docs/testing/0.4.4-manual-check.md`.

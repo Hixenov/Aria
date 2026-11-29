@@ -43,6 +43,7 @@ use crate::{
     shortcuts::read_shortcuts,
     ui::{
         layout::{
+            lyrics_panel::{self, LyricsAction, LyricsView},
             player_bar::{self, NowPlaying, PlayerAction, PlayerBar},
             right_panel::{self, QueueAction, QueuePanel},
             sidebar::{self, SidebarAction},
@@ -141,6 +142,8 @@ pub struct AppDeps {
     /// Shows track-change notifications ("Notify when the track changes"). Without it none are
     /// shown.
     pub notifications: Option<crate::track_notify::Notifications>,
+    /// Where lyrics are looked for. Without it the lyrics view only ever says it is looking.
+    pub lyrics: Option<aria_core::lyrics_service::LyricsDeps>,
 }
 
 impl AppDeps {
@@ -148,6 +151,17 @@ impl AppDeps {
     pub fn none() -> Self {
         Self::default()
     }
+}
+
+/// The lyrics of what plays, as the lyrics view shows them.
+#[derive(Default)]
+struct LyricsWatch {
+    /// Started the first time the lyrics show.
+    service: Option<aria_core::lyrics_service::LyricsService>,
+    /// What was last asked: the track, and whether LRCLIB was allowed.
+    asked: Option<(String, bool)>,
+    /// The answer for it; `None` while it is being looked for.
+    state: Option<aria_core::lyrics_service::LyricsState>,
 }
 
 /// The application: settings, localization, navigation and the handles it drives.
@@ -307,6 +321,10 @@ pub struct AriaApp {
     track_watch: crate::track_notify::TrackWatch,
     /// The last notification failed; the next failure is not logged again.
     track_note_failed: bool,
+    /// The right panel shows the lyrics instead of the queue.
+    panel_lyrics: bool,
+    /// The lyrics of what plays.
+    lyrics: LyricsWatch,
     /// Starting Aria again would show a hidden window. Where a tray may have no host to draw
     /// its icon (Linux and the BSDs), that is the way back, so without it nothing hides.
     can_relaunch: bool,
@@ -417,6 +435,8 @@ impl AriaApp {
             autostart_applied: None,
             track_watch: crate::track_notify::TrackWatch::default(),
             track_note_failed: false,
+            panel_lyrics: false,
+            lyrics: LyricsWatch::default(),
             cannot_hide: false,
             can_relaunch,
             quitting: false,
@@ -564,6 +584,117 @@ impl AriaApp {
         self.run_tray(ctx);
         self.run_autostart(ctx);
         self.run_track_notes(ctx, Instant::now());
+        self.run_lyrics(ctx);
+    }
+
+    /// While the lyrics show, asks for those of what plays whenever it changes (or LRCLIB was
+    /// just allowed), and takes the answers in.
+    fn run_lyrics(&mut self, ctx: &egui::Context) {
+        if !(self.settings.right_panel_open && self.panel_lyrics) {
+            return;
+        }
+        let Some(deps) = &self.deps.lyrics else {
+            return;
+        };
+        if self.lyrics.service.is_none() {
+            let wake = ctx.clone();
+            self.lyrics.service = Some(aria_core::lyrics_service::LyricsService::start(
+                deps.clone(),
+                Arc::new(move || wake.request_repaint()),
+            ));
+        }
+        let answers = self
+            .lyrics
+            .service
+            .as_ref()
+            .map(aria_core::lyrics_service::LyricsService::answers)
+            .unwrap_or_default();
+        for answer in answers {
+            let asked = self.lyrics.asked.as_ref().map(|(identity, _)| identity);
+            if asked == Some(&answer.identity) {
+                self.lyrics.state = Some(answer.state);
+            }
+        }
+        let Some(now) = self.now_playing() else {
+            self.lyrics.asked = None;
+            self.lyrics.state = None;
+            return;
+        };
+        let online = self.settings.lyrics_online;
+        if self
+            .lyrics
+            .asked
+            .as_ref()
+            .is_some_and(|(identity, asked_online)| {
+                *identity == now.identity && *asked_online == online
+            })
+        {
+            return;
+        }
+        let spotify = self.spotify.active == aria_core::event::ActivePlayer::Spotify;
+        // Spotify names every artist; LRCLIB knows a track by its first.
+        let artist = if spotify {
+            now.artist.split(", ").next().unwrap_or_default().to_owned()
+        } else {
+            now.artist.clone()
+        };
+        let request = aria_core::lyrics_service::LyricsRequest {
+            track: aria_core::lyrics_service::LyricsTrack {
+                identity: now.identity.clone(),
+                path: (!spotify).then(|| std::path::PathBuf::from(&now.identity)),
+                query: aria_lyrics::Query {
+                    title: now.title.clone(),
+                    artist,
+                    album: now.album.clone(),
+                    duration_s: now.duration_ms.map(|ms| (ms + 500) / 1000),
+                },
+            },
+            online,
+        };
+        if let Some(service) = &self.lyrics.service {
+            service.ask(request);
+        }
+        self.lyrics.asked = Some((now.identity, online));
+        self.lyrics.state = None;
+    }
+
+    fn lyrics_action(&mut self, ctx: &egui::Context, action: LyricsAction) {
+        match action {
+            LyricsAction::Seek(at_ms) => {
+                if self.spotify.active == aria_core::event::ActivePlayer::Spotify {
+                    self.send(Command::Spotify(SpotifyRequest::Seek(at_ms)));
+                } else {
+                    self.send(Command::Seek(at_ms));
+                }
+            }
+            LyricsAction::AllowOnline => {
+                let mut settings = self.settings.clone();
+                settings.lyrics_online = true;
+                self.update_settings(ctx, settings);
+            }
+            LyricsAction::Retry => self.lyrics.asked = None,
+        }
+    }
+
+    /// The queue button: back to the queue if the panel shows the lyrics, else open or close.
+    fn toggle_queue(&mut self, ctx: &egui::Context) {
+        if self.settings.right_panel_open && self.panel_lyrics {
+            self.panel_lyrics = false;
+        } else {
+            self.toggle_right_panel(ctx);
+        }
+    }
+
+    /// The lyrics button: closes the panel if it shows the lyrics, else opens it on them.
+    fn toggle_lyrics(&mut self, ctx: &egui::Context) {
+        if self.settings.right_panel_open && self.panel_lyrics {
+            self.toggle_right_panel(ctx);
+            return;
+        }
+        self.panel_lyrics = true;
+        if !self.settings.right_panel_open {
+            self.toggle_right_panel(ctx);
+        }
     }
 
     /// Tells a new track with a system notification while Aria is in the background ("Notify
@@ -982,6 +1113,27 @@ impl AriaApp {
     }
 
     fn show_right_panel(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+        if self.panel_lyrics {
+            let now = self.now_playing();
+            let view = LyricsView {
+                playing_something: now.is_some(),
+                state: self.lyrics.state.as_ref(),
+                position_ms: now.as_ref().map_or(0, |now| now.position_ms),
+                playing: now.as_ref().is_some_and(|now| now.playing),
+            };
+            let actions = lyrics_panel::show(
+                ui,
+                &self.localizer,
+                palette,
+                self.settings.right_panel_open,
+                &view,
+            );
+            let ctx = ui.ctx().clone();
+            for action in actions {
+                self.lyrics_action(&ctx, action);
+            }
+            return;
+        }
         let mut queue = QueuePanel {
             view: &self.player,
             snapshot: if self.opened.is_empty() {
@@ -1049,7 +1201,8 @@ impl AriaApp {
             now: now.as_ref(),
             position_ms,
             settings: &self.settings,
-            queue_open: self.settings.right_panel_open,
+            queue_open: self.settings.right_panel_open && !self.panel_lyrics,
+            lyrics_open: self.settings.right_panel_open && self.panel_lyrics,
             mini_open: self.mini.is_open(),
             artwork: self.artwork.as_mut(),
             collections: &self.collections,
@@ -1187,7 +1340,8 @@ impl AriaApp {
                 now: now.as_ref(),
                 position_ms,
                 settings: &self.settings,
-                queue_open: self.settings.right_panel_open,
+                queue_open: self.settings.right_panel_open && !self.panel_lyrics,
+                lyrics_open: self.settings.right_panel_open && self.panel_lyrics,
                 mini_open: true,
                 artwork: self.artwork.as_mut(),
                 collections: &self.collections,
@@ -1335,7 +1489,8 @@ impl AriaApp {
                 now: now.as_ref(),
                 position_ms,
                 settings: &self.settings,
-                queue_open: self.settings.right_panel_open,
+                queue_open: self.settings.right_panel_open && !self.panel_lyrics,
+                lyrics_open: self.settings.right_panel_open && self.panel_lyrics,
                 mini_open: false,
                 artwork: self.artwork.as_mut(),
                 collections: &self.collections,
@@ -1382,7 +1537,8 @@ impl AriaApp {
             PlayerAction::Next => return self.send(Command::Next),
             PlayerAction::Previous => return self.send(Command::Previous),
             PlayerAction::Seek(position_ms) => return self.send(Command::Seek(position_ms)),
-            PlayerAction::ToggleQueue => return self.toggle_right_panel(ctx),
+            PlayerAction::ToggleQueue => return self.toggle_queue(ctx),
+            PlayerAction::ToggleLyrics => return self.toggle_lyrics(ctx),
             PlayerAction::ToggleMicrophone => return self.send(Command::ToggleMicrophone),
             PlayerAction::SetSleepTimer(timer) => {
                 return self.send(Command::SetSleepTimer(timer));
@@ -3171,6 +3327,121 @@ mod tests {
             "the dialog stayed open"
         );
         assert!(!harness.state().modal_open());
+    }
+
+    mod lyrics {
+        use super::*;
+        use aria_core::lyrics_service::{LyricsDeps, LyricsSource, LyricsState};
+
+        /// An app whose lyrics are looked for under `dir`, with LRCLIB at an address nothing
+        /// listens on, and track -1 at `dir/song.mp3` playing.
+        fn app_in(dir: &std::path::Path) -> AriaApp {
+            let deps = AppDeps {
+                lyrics: Some(LyricsDeps {
+                    base: "http://127.0.0.1:9".to_owned(),
+                    version: "0.5.0".to_owned(),
+                    cache_dir: Some(dir.join("cache")),
+                    now: Arc::new(|| 1_000),
+                }),
+                ..AppDeps::none()
+            };
+            let settings = Settings {
+                language: Some(Language::En),
+                ..Settings::default()
+            };
+            let mut app = AriaApp::new(
+                settings,
+                Localizer::new(Language::En).unwrap(),
+                deps,
+                vec![],
+            );
+            let ctx = egui::Context::default();
+            let mut track = opened_track(-1, "Song");
+            track.path = dir.join("song.mp3");
+            app.handle_event(&ctx, Event::Opened(Arc::from(vec![track])));
+            app.handle_event(
+                &ctx,
+                Event::Player(PlayerView {
+                    current: Some(aria_library::TrackId(-1)),
+                    playing: true,
+                    ..PlayerView::default()
+                }),
+            );
+            app
+        }
+
+        /// Runs the lyrics until an answer is in, for at most 5 s.
+        fn answer(app: &mut AriaApp) -> Option<LyricsState> {
+            let ctx = egui::Context::default();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                app.run_lyrics(&ctx);
+                if let Some(state) = &app.lyrics.state {
+                    return Some(state.clone());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            None
+        }
+
+        #[test]
+        fn the_lyrics_button_opens_the_panel_on_them_and_the_queue_button_goes_back() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = app_in(dir.path());
+            let ctx = egui::Context::default();
+            assert!(!app.settings.right_panel_open);
+            app.toggle_lyrics(&ctx);
+            assert!(app.settings.right_panel_open && app.panel_lyrics);
+            app.toggle_queue(&ctx);
+            assert!(
+                app.settings.right_panel_open && !app.panel_lyrics,
+                "back to the queue"
+            );
+            app.toggle_lyrics(&ctx);
+            app.toggle_lyrics(&ctx);
+            assert!(!app.settings.right_panel_open, "the second press closes it");
+        }
+
+        #[test]
+        fn a_track_s_own_lrc_file_shows() {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("song.lrc"), "[00:01.00]Own words").unwrap();
+            let mut app = app_in(dir.path());
+            app.toggle_lyrics(&egui::Context::default());
+            let Some(LyricsState::Found(_, source)) = answer(&mut app) else {
+                panic!("expected lyrics, got {:?}", app.lyrics.state);
+            };
+            assert_eq!(source, LyricsSource::Local);
+        }
+
+        #[test]
+        fn without_own_lyrics_lrclib_is_offered_not_asked() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = app_in(dir.path());
+            app.toggle_lyrics(&egui::Context::default());
+            assert_eq!(answer(&mut app), Some(LyricsState::NotAsked));
+            // Allowing it asks again, online this time; nothing listens there, so it fails.
+            app.lyrics_action(&egui::Context::default(), LyricsAction::AllowOnline);
+            assert!(app.settings.lyrics_online);
+            assert!(matches!(answer(&mut app), Some(LyricsState::Failed(_))));
+        }
+
+        #[test]
+        fn nothing_is_looked_for_while_the_lyrics_are_hidden() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = app_in(dir.path());
+            app.run_lyrics(&egui::Context::default());
+            assert!(app.lyrics.service.is_none());
+            assert!(app.lyrics.asked.is_none());
+        }
+
+        #[test]
+        fn a_click_on_a_line_seeks_there() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = app_in(dir.path());
+            app.lyrics_action(&egui::Context::default(), LyricsAction::Seek(12_000));
+            assert_eq!(sent_like(&app, &Command::Seek(12_000)), 1);
+        }
     }
 
     mod track_notes {

@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 aria-audio = { workspace = true }
 aria-library = { workspace = true }
+aria-lyrics = { workspace = true }
 aria-spotify = { workspace = true }
 aria-update = { workspace = true }
 crossbeam-channel = { workspace = true }
@@ -25,6 +26,8 @@ log = { workspace = true }
 notify = { workspace = true }
 open = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
 sys-locale = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

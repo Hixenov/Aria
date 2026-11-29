@@ -3,6 +3,7 @@
 //! Each panel is filled with `surface`, and egui draws a 1 px `border` line on its inner
 //! edge.
 
+pub mod lyrics_panel;
 pub mod player_bar;
 pub mod right_panel;
 pub mod sidebar;

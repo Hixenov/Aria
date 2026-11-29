@@ -308,6 +308,11 @@ fn lenient_notify_track_change<'de, D: Deserializer<'de>>(d: D) -> Result<bool, 
     lenient(d, true)
 }
 
+/// [`lenient`] for [`Settings::lyrics_online`]: anything odd asks nobody.
+fn lenient_lyrics_online<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    lenient(d, false)
+}
+
 /// [`lenient`] for [`Settings::history_enabled`].
 fn lenient_history_enabled<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     lenient(d, HISTORY_ENABLED_DEFAULT)
@@ -561,6 +566,10 @@ pub struct Settings {
     /// background (since 0.4.4).
     #[serde(deserialize_with = "lenient_notify_track_change")]
     pub notify_track_change: bool,
+    /// Whether LRCLIB may be asked for the lyrics of a track that has none of its own (since
+    /// 0.5.0). Off until the user allows it.
+    #[serde(deserialize_with = "lenient_lyrics_online")]
+    pub lyrics_online: bool,
 }
 
 impl Default for Settings {
@@ -606,6 +615,7 @@ impl Default for Settings {
             close_to_tray: false,
             start_with_system: false,
             notify_track_change: true,
+            lyrics_online: false,
         }
     }
 }
@@ -684,6 +694,15 @@ mod tests {
         assert!(!off.notify_track_change);
         let odd: Settings = toml::from_str("notify_track_change = 3").unwrap();
         assert!(odd.notify_track_change);
+    }
+
+    #[test]
+    fn lyrics_online_defaults_off() {
+        assert!(!Settings::default().lyrics_online);
+        let on: Settings = toml::from_str("lyrics_online = true").unwrap();
+        assert!(on.lyrics_online);
+        let odd: Settings = toml::from_str("lyrics_online = \"yes\"").unwrap();
+        assert!(!odd.lyrics_online);
     }
 
     #[test]
