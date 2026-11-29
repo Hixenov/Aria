@@ -11,11 +11,18 @@
 Aria is a native, lightweight, cross-platform desktop music player written in Rust with
 egui/eframe. Over six phases it grows into a local music player, a Spotify library and
 remote-control client, a lyrics viewer, an equalizer and visualizer, and a tray/mini-player
-app. See the [roadmap](docs/ROADMAP.md).
+app. Phases 1 to 4 are done; Phase 5 (advanced functionality) is under way. See the
+[roadmap](docs/ROADMAP.md).
 
-Spotify audio is not streamed or decoded inside Aria; Spotify support means library access and remote control of your existing Spotify devices, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
+Aria never decodes Spotify audio itself: Spotify support means your Spotify library, remote
+control of your Spotify devices, and playback in Spotify's own Web Playback SDK in a browser
+window Aria opens, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
 
-## Status: version 0.3.0
+## Status: version 0.5.2
+
+Every feature below is checked by automated tests on Windows, macOS and Linux in CI. Many have
+not yet been tried by hand on a real desktop; the checks still to do are in
+[docs/testing](docs/testing).
 
 What Aria does now:
 
@@ -32,11 +39,13 @@ What Aria does now:
 - **Mini-player.** The button beside the full-screen one opens a small window that stays on top: the cover fills it, and with the mouse over it the title, previous, play and pause, next and the seek bar show. Drag it to move it, pull its corner to resize it; it remembers where it was. It keeps updating while the main window is minimized. (On macOS the corner does not resize it; on Linux with Wayland the system may ignore its place and "on top"; screen readers reach its title only.)
 - **Spotify.** Connect your Spotify account in Settings: Search, Your Library (Liked Songs and your playlists), Albums and Artists show your Spotify music, and a click plays it on one of your Spotify devices (a phone, a speaker, the Spotify app). The player bar then controls Spotify: play and pause, next, previous, seek, volume, shuffle and repeat, and the devices button chooses where it plays. Starting a local track pauses Spotify, and the other way round. Playing needs Spotify Premium. While Aria's Spotify app is in development mode, only the five accounts its owner has added can connect. Since 0.3.3, with no Spotify device open, Spotify plays in a small Edge or Chrome window Aria opens and closes itself (Spotify's own Web Playback SDK; Premium needed; the window may be minimized but must stay open; macOS and Linux untested). Aria itself decodes no Spotify audio. Since 0.3.4 Spotify tracks have a heart that saves them to your Liked Songs, right-click adds one to your own playlists or a new one, and your own playlists open on Your Library to play or remove their tracks (reconnect once for the new permissions).
 - **Media keys** (since 0.4.0). The keyboard's and a headset's play/pause, next and previous keys control Aria, also in the background, and the system shows what plays: on Windows in the volume pop-up and on the lock screen, with the cover and a seek bar; on macOS in Now Playing; on Linux through MPRIS. Settings, General can turn it off.
-- **Equalizer** (since 0.5.1). Ten bands and a preamp with presets, for local playback; off, the music is untouched.
-- **Lyrics** (since 0.5.0). Synced or plain, from a `.lrc` file, the track's tags, or LRCLIB once you allow it; a click on a line plays from there.
-- **Track notifications** (since 0.4.4). A silent notification shows each new track while Aria is in the background; one switch turns them off.
-- **Start with the system** (since 0.4.3). One switch, off by default: Aria starts when you log in and waits in the tray.
+- **Updates** (since 0.3.5). With your consent, Aria checks GitHub once a day; the installed Windows Aria downloads and checks the new installer and installs it on "Restart to update" (below).
 - **The tray** (since 0.4.2). Aria's icon sits in the tray, with Show/Hide, Play/Pause, Next, Previous and Quit. "Minimize to tray" and "Close to tray" (both off by default) keep Aria playing out of the way.
+- **Start with the system** (since 0.4.3). One switch, off by default: Aria starts when you log in and waits in the tray.
+- **Track notifications** (since 0.4.4). A silent system notification shows each new track while Aria is in the background (hidden, minimized or behind another window); one switch turns them off.
+- **Lyrics** (since 0.5.0). The lyrics button opens them in the right panel: synced lyrics light the current line and a click on a line plays from there; plain lyrics scroll. They come from a `.lrc` file beside the track (UTF-8, UTF-16, Windows-1251 or -1252), the track's tags, or LRCLIB (lrclib.net), which is asked only once you allow it.
+- **Equalizer** (since 0.5.1). Ten bands from 31 Hz to 16 kHz and a preamp, ±12 dB, with presets (Settings, Equalizer), for local playback. Changes glide in without a click; off, the music is untouched, bit for bit.
+- **Visualizer** (since 0.5.2). 48 spectrum bars along the bottom of the full-screen record move with the music Aria plays; Settings, General can turn them off.
 - English, Russian and Armenian.
 
 Formats: MP3, FLAC, WAV, AIFF, AAC and ALAC in `.m4a`, Ogg Vorbis and Opus. What changed in each version is in the [changelog](CHANGELOG.md), and the checks for a person are in [docs/testing](docs/testing).
@@ -86,7 +95,7 @@ Settings, Playback has an "Exclusive mode" switch (Windows only, off by default)
 - If the device has no format at the track's rate, Aria opens the nearest rate it supports and resamples, and the indicator says "Resampled".
 - The player bar shows the track's format (for example "FLAC 24/96") and one state: "Bit-perfect", "Resampled", "Converted", "Mixed with a sound" or "System mixer". A tooltip explains each.
 
-"Bit-perfect" is shown only when all of these hold: exclusive output, an integer source of 24 bits or fewer, the music at full gain with no volume levelling, no resampling, nothing else mixed in, and the channels unchanged (mono played on both channels counts as unchanged). What it does **not** mean:
+"Bit-perfect" is shown only when all of these hold: exclusive output, an integer source of 24 bits or fewer, the music at full gain with no volume levelling and the equalizer off (or flat), no resampling, nothing else mixed in, and the channels unchanged (mono played on both channels counts as unchanged). What it does **not** mean:
 
 - The 5 ms fades when playback starts, pauses, resumes or seeks are not bit-exact. Gapless joins between tracks have no fade.
 - ALAC is never shown as bit-perfect (its decoder reports no bit depth, so it shows "Converted"). Float sources and integer sources wider than 24 bits are never bit-perfect either.
@@ -145,10 +154,10 @@ git config --global --add safe.directory /path/to/aria
 
 ```
 cargo build --release --locked -p aria-app
-ISCC.exe /DAppVersion=0.2.9 packaging\windows\aria.iss
+ISCC.exe /DAppVersion=<version> packaging\windows\aria.iss
 ```
 
-It writes `target\installer\Aria-0.2.8-setup.exe`. The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.5.2). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
 
 The macOS and Linux files of a release are built by `.github/workflows/release.yml` when the release is published.
 
@@ -181,7 +190,9 @@ These numbers come from one machine and are not a benchmark.
 - Aria cannot edit tags.
 - The audio thread runs at normal priority, so heavy system load can cause glitches.
 - CAF files and ADPCM WAV files are skipped by the library scan.
-- Crossfading between tracks is not there yet (Phase 5).
+- Crossfading between tracks is not there yet; it comes later in Phase 5.
+- The equalizer and the visualizer work on Aria's own playback only: Spotify plays in its own player.
+- Lyrics show in the right panel only, not in the mini-player or the full-screen record. CJK lyrics show as boxes, since no bundled font covers them.
 - A backup holds no covers; the next scan reads them again.
 - Armenian headings render at regular weight, because there is no Armenian semibold font. egui's colour-picker popup and the panel splitter's accessibility label are English only.
 - In the narrowest layout (a 900 px window with the widest sidebar and the queue open), the Russian theme switch does not fit on one line.
