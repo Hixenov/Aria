@@ -15,8 +15,8 @@ use aria_core::{
 use aria_library::FolderId;
 use eframe::egui::{
     Align, Button, Checkbox, Color32, ComboBox, Direction, Frame, Id, Label, Layout, Margin, Rect,
-    RichText, ScrollArea, Separator, Shape, Sides, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo,
-    accesskit::Role, epaint::RectShape, vec2,
+    RichText, ScrollArea, Sense, Separator, Shape, Sides, Stroke, StrokeKind, TextStyle, Ui,
+    WidgetInfo, accesskit::Role, epaint::RectShape, vec2,
 };
 
 use super::{PageAction, PageCtx};
@@ -367,8 +367,8 @@ fn log_level_combo(ui: &mut Ui, tr: &Localizer, name: &str, level: &mut LogLevel
         .accessible_name(name);
 }
 
-/// Dark, Light and System side by side, the current one filled with the accent.
-/// The colour scheme menu, each name in its own accent for the theme shown now.
+/// The colour scheme menu: each name beside a dot of its accent for the theme shown now. The
+/// names keep the menu's own text colour, so the chosen one stays readable on its highlight.
 fn scheme_combo(ui: &mut Ui, tr: &Localizer, name: &str, scheme: &mut Scheme) {
     let dark = ui.visuals().dark_mode;
     ComboBox::from_id_salt("aria_scheme")
@@ -376,17 +376,22 @@ fn scheme_combo(ui: &mut Ui, tr: &Localizer, name: &str, scheme: &mut Scheme) {
         .show_ui(ui, |ui| {
             for choice in Scheme::ALL {
                 let accent = Palette::of(choice, dark).accent;
-                let label = RichText::new(tr.tr(choice.key())).color(accent);
-                let response = ui.selectable_label(*scheme == choice, label);
-                if response.clicked() {
-                    *scheme = choice;
-                }
+                ui.horizontal(|ui| {
+                    let (dot, _) =
+                        ui.allocate_exact_size(eframe::egui::vec2(12.0, 12.0), Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 5.0, accent);
+                    let response = ui.selectable_label(*scheme == choice, tr.tr(choice.key()));
+                    if response.clicked() {
+                        *scheme = choice;
+                    }
+                });
             }
         })
         .response
         .accessible_name(name);
 }
 
+/// Dark, Light and System side by side, the current one filled with the accent.
 fn theme_switch(ui: &mut Ui, tr: &Localizer, p: &Palette, theme: &mut Theme) {
     let mut choices = THEMES;
     if ui.layout().main_dir() == Direction::RightToLeft {

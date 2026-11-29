@@ -153,7 +153,8 @@ impl Palette {
                 rgb(0x2E, 0x2E, 0x2E),
                 rgb(0xED, 0xED, 0xED),
                 rgb(0xA0, 0xA0, 0xA0),
-                rgb(0xBD, 0xBD, 0xBD),
+                // A cool steel tint, so the accent never reads as just another grey text.
+                rgb(0x7F, 0xB2, 0xE0),
                 rgb(0xE5, 0x48, 0x4D),
             ],
             (Scheme::Graphite, false) => [
@@ -163,7 +164,7 @@ impl Palette {
                 rgb(0xD6, 0xD6, 0xD6),
                 rgb(0x16, 0x16, 0x16),
                 rgb(0x5E, 0x5E, 0x5E),
-                rgb(0x42, 0x42, 0x42),
+                rgb(0x2B, 0x5F, 0x8F),
                 rgb(0xC6, 0x28, 0x28),
             ],
         };
@@ -283,6 +284,11 @@ mod tests {
             );
             assert!(contrast_ratio(p.danger, p.bg) >= 3.0, "{name}: danger");
             assert_eq!(luminance(p.bg) < 0.5, dark, "{name}: dark or light");
+            // The accent marks the playing row and selected toggles by colour alone: it must
+            // have a hue, not be one more grey beside the text.
+            let [r, g, b, _] = p.accent.to_array();
+            let spread = r.max(g).max(b) - r.min(g).min(b);
+            assert!(spread >= 40, "{name}: the accent is grey");
         }
     }
 

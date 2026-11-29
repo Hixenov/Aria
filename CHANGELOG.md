@@ -11,7 +11,7 @@ Checked with automated tests only: every scheme's colours are measured against t
 
 ### Added
 
-- **Colour schemes** (Settings, General, "Colour scheme"): Teal (Aria's own, as before), Midnight, Forest, Sunset, Rose and Graphite. Each has a dark and a light palette, and the theme switch (dark, light, system) chooses between them as before. The menu shows each name in its own accent.
+- **Colour schemes** (Settings, General, "Colour scheme"): Teal (Aria's own, as before), Midnight, Forest, Sunset, Rose and Graphite. Each has a dark and a light palette, and the theme switch (dark, light, system) chooses between them as before. The menu shows a dot of each scheme's accent beside its name, and the full-screen record takes the scheme's background.
   - Your own accent colours, if you set any, still apply on top of whichever scheme you choose; the accent rows' defaults follow the scheme.
 
 ### Changed

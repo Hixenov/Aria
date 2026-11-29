@@ -199,7 +199,7 @@ impl VinylMode {
         let mut out = Vec::new();
         let mut player = Vec::new();
         ui.painter()
-            .rect_filled(screen, 0.0, background(input.dark));
+            .rect_filled(screen, 0.0, background(&p, input.dark));
         if let Some(levels) = input.spectrum {
             draw_spectrum(ui.painter(), screen, levels, bar.palette.accent, input.dark);
         }
@@ -587,12 +587,13 @@ fn draw_spectrum(
     }
 }
 
-/// The mode's background, from the theme: a warm paper white, or a dark warm grey.
-fn background(dark: bool) -> Color32 {
+/// The mode's background: the scheme's own, a little deeper in the dark theme, so the record
+/// room matches the controls along its bottom.
+fn background(p: &Palette, dark: bool) -> Color32 {
     if dark {
-        Color32::from_rgb(28, 26, 27)
+        p.bg.gamma_multiply(0.85)
     } else {
-        Color32::from_rgb(240, 237, 232)
+        p.bg
     }
 }
 
