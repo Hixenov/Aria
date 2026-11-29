@@ -2381,6 +2381,9 @@ impl AriaApp {
         let new = &self.settings;
         if old.theme != new.theme
             || old.scheme != new.scheme
+            || old.custom_dark != new.custom_dark
+            || old.custom_light != new.custom_light
+            || old.ui_scale != new.ui_scale
             || old.accent_dark != new.accent_dark
             || old.accent_light != new.accent_light
         {

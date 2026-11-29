@@ -1,6 +1,6 @@
 //! Color tokens. The only place color literals are allowed.
 
-use aria_core::settings::{Rgb, Scheme, Settings};
+use aria_core::settings::{CustomColours, Rgb, Scheme, Settings};
 use eframe::egui::{self, Color32};
 
 /// Semantic color tokens for one theme.
@@ -64,8 +64,9 @@ impl Palette {
     pub const fn of(scheme: Scheme, dark: bool) -> Self {
         // bg, surface, raised, border, text, muted, accent, danger
         let c: [Color32; 8] = match (scheme, dark) {
-            (Scheme::Teal, true) => return Self::dark(),
-            (Scheme::Teal, false) => return Self::light(),
+            // The custom scheme's own colours come from the settings; without them it is Teal.
+            (Scheme::Teal | Scheme::Custom, true) => return Self::dark(),
+            (Scheme::Teal | Scheme::Custom, false) => return Self::light(),
             (Scheme::Midnight, true) => [
                 rgb(0x0E, 0x12, 0x20),
                 rgb(0x15, 0x1A, 0x2C),
@@ -182,6 +183,61 @@ impl Palette {
         }
     }
 
+    /// A palette of the user's own colours.
+    pub fn from_custom(c: &CustomColours) -> Self {
+        let colour = |c: Rgb| rgb(c.r, c.g, c.b);
+        Self {
+            bg: colour(c.bg),
+            surface: colour(c.surface),
+            surface_raised: colour(c.raised),
+            border: colour(c.border),
+            text: colour(c.text),
+            text_muted: colour(c.muted),
+            accent: colour(c.accent),
+            accent_hover: colour(c.accent),
+            focus: colour(c.accent),
+            danger: colour(c.danger),
+        }
+    }
+
+    /// These colours as the user's own, to start a custom scheme from.
+    pub fn to_custom(&self) -> CustomColours {
+        let rgb = |c: Color32| Rgb {
+            r: c.r(),
+            g: c.g(),
+            b: c.b(),
+        };
+        CustomColours {
+            bg: rgb(self.bg),
+            surface: rgb(self.surface),
+            raised: rgb(self.surface_raised),
+            border: rgb(self.border),
+            text: rgb(self.text),
+            muted: rgb(self.text_muted),
+            accent: rgb(self.accent),
+            danger: rgb(self.danger),
+        }
+    }
+
+    /// The base palette for `dark` or light as the settings say: the scheme's, or the user's
+    /// own for the custom scheme, before any accent override.
+    pub fn base(s: &Settings, dark: bool) -> Self {
+        let custom = if dark { s.custom_dark } else { s.custom_light };
+        match (s.scheme, custom) {
+            (Scheme::Custom, Some(colours)) => Self::from_custom(&colours),
+            (scheme, _) => Self::of(scheme, dark),
+        }
+    }
+
+    /// Whether the main pairs read well: text 4.5:1 on the background and the panels, muted
+    /// text and the accent 3:1. A custom scheme that fails is warned about, not refused.
+    pub fn readable(&self) -> bool {
+        contrast_ratio(self.text, self.bg) >= 4.5
+            && contrast_ratio(self.text, self.surface) >= 4.5
+            && contrast_ratio(self.text_muted, self.bg) >= 3.0
+            && contrast_ratio(self.accent, self.bg) >= 3.0
+    }
+
     /// Applies an optional accent override and derives `accent_hover` and `focus`.
     ///
     /// Dark versus light is decided by the relative luminance of `bg` (below 0.5 is dark).
@@ -203,8 +259,8 @@ impl Palette {
     /// Palette for a theme with the user's per-mode accent override applied.
     pub fn for_theme(theme: egui::Theme, s: &Settings) -> Self {
         match theme {
-            egui::Theme::Dark => Self::of(s.scheme, true).with_accent(s.accent_dark),
-            egui::Theme::Light => Self::of(s.scheme, false).with_accent(s.accent_light),
+            egui::Theme::Dark => Self::base(s, true).with_accent(s.accent_dark),
+            egui::Theme::Light => Self::base(s, false).with_accent(s.accent_light),
         }
     }
 
@@ -258,9 +314,9 @@ mod tests {
             assert!(contrast_ratio(p.text, p.surface) >= 4.5);
         }
     }
-    /// Every scheme's palettes, dark and light.
+    /// Every ready-made scheme's palettes, dark and light.
     fn every_palette() -> Vec<(Scheme, bool, Palette)> {
-        Scheme::ALL
+        Scheme::READY
             .into_iter()
             .flat_map(|scheme| [true, false].map(|dark| (scheme, dark, Palette::of(scheme, dark))))
             .collect()
@@ -290,6 +346,35 @@ mod tests {
             let spread = r.max(g).max(b) - r.min(g).min(b);
             assert!(spread >= 40, "{name}: the accent is grey");
         }
+    }
+
+    #[test]
+    fn the_custom_scheme_uses_the_users_colours_and_starts_as_teal() {
+        let mut s = Settings {
+            scheme: Scheme::Custom,
+            ..Settings::default()
+        };
+        assert_eq!(Palette::base(&s, true), Palette::dark(), "unedited: Teal");
+        let mut colours = Palette::of(Scheme::Rose, true).to_custom();
+        colours.accent = Rgb { r: 1, g: 200, b: 3 };
+        s.custom_dark = Some(colours);
+        let p = Palette::for_theme(egui::Theme::Dark, &s);
+        assert_eq!(p.accent, Color32::from_rgb(1, 200, 3));
+        assert_eq!(p.bg, Palette::of(Scheme::Rose, true).bg);
+        assert_eq!(
+            Palette::base(&s, false),
+            Palette::light(),
+            "light still Teal"
+        );
+        assert_eq!(Palette::from_custom(&colours).to_custom(), colours);
+    }
+
+    #[test]
+    fn unreadable_custom_colours_are_noticed() {
+        let mut colours = Palette::dark().to_custom();
+        assert!(Palette::from_custom(&colours).readable());
+        colours.text = colours.bg;
+        assert!(!Palette::from_custom(&colours).readable());
     }
 
     #[test]

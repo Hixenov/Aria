@@ -73,11 +73,25 @@ pub enum Scheme {
     Sunset,
     Rose,
     Graphite,
+    /// Every colour the user's own (since 0.5.6), from [`Settings::custom_dark`] and
+    /// [`Settings::custom_light`].
+    Custom,
 }
 
 impl Scheme {
     /// Every scheme, in the order the menu lists them.
-    pub const ALL: [Scheme; 6] = [
+    pub const ALL: [Scheme; 7] = [
+        Scheme::Teal,
+        Scheme::Midnight,
+        Scheme::Forest,
+        Scheme::Sunset,
+        Scheme::Rose,
+        Scheme::Graphite,
+        Scheme::Custom,
+    ];
+
+    /// The ready-made schemes, which a custom one can start from.
+    pub const READY: [Scheme; 6] = [
         Scheme::Teal,
         Scheme::Midnight,
         Scheme::Forest,
@@ -95,8 +109,26 @@ impl Scheme {
             Scheme::Sunset => "scheme-sunset",
             Scheme::Rose => "scheme-rose",
             Scheme::Graphite => "scheme-graphite",
+            Scheme::Custom => "scheme-custom",
         }
     }
+}
+
+/// Every colour of one theme, for [`Scheme::Custom`] (since 0.5.6).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CustomColours {
+    /// The window's background.
+    pub bg: Rgb,
+    /// Panels: the sidebar, the player bar, cards.
+    pub surface: Rgb,
+    /// Raised surfaces: menus, dialogs, hovered rows.
+    pub raised: Rgb,
+    pub border: Rgb,
+    pub text: Rgb,
+    pub muted: Rgb,
+    pub accent: Rgb,
+    /// Errors and warnings.
+    pub danger: Rgb,
 }
 
 /// Color theme.
@@ -362,6 +394,15 @@ fn lenient_vinyl_lyrics<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Erro
     lenient(d, true)
 }
 
+/// The smallest and largest interface size.
+pub const UI_SCALE_MIN: f32 = 0.8;
+pub const UI_SCALE_MAX: f32 = 1.5;
+
+/// [`lenient`] for [`Settings::ui_scale`]: anything odd is Aria's own size.
+fn lenient_ui_scale<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    lenient(d, 1.0)
+}
+
 /// [`lenient`] for [`Settings::history_enabled`].
 fn lenient_history_enabled<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     lenient(d, HISTORY_ENABLED_DEFAULT)
@@ -535,6 +576,16 @@ pub struct Settings {
     /// The colour scheme (since 0.5.4).
     #[serde(deserialize_with = "lenient_or_default")]
     pub scheme: Scheme,
+    /// The custom scheme's dark colours; `None` until edited, which means Teal's (since 0.5.6).
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub custom_dark: Option<CustomColours>,
+    /// The custom scheme's light colours, as [`Settings::custom_dark`].
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub custom_light: Option<CustomColours>,
+    /// The size of the whole interface, 1.0 being Aria's own (since 0.5.6), within
+    /// `UI_SCALE_MIN..=UI_SCALE_MAX`.
+    #[serde(deserialize_with = "lenient_ui_scale")]
+    pub ui_scale: f32,
     /// Accent override for the dark theme.
     #[serde(deserialize_with = "lenient_rgb")]
     pub accent_dark: Option<Rgb>,
@@ -715,6 +766,9 @@ impl Default for Settings {
             visualizer: true,
             vinyl_lyrics: true,
             scheme: Scheme::Teal,
+            custom_dark: None,
+            custom_light: None,
+            ui_scale: 1.0,
         }
     }
 }
@@ -742,6 +796,11 @@ impl Settings {
         };
         self.mini_player = self.mini_player.sanitized();
         self.equalizer = self.equalizer.sanitized();
+        self.ui_scale = if self.ui_scale.is_finite() {
+            self.ui_scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX)
+        } else {
+            1.0
+        };
         self.spotify_device = self
             .spotify_device
             .filter(|id| !id.trim().is_empty() && id.chars().count() <= SPOTIFY_DEVICE_MAX);
@@ -860,6 +919,41 @@ mod tests {
         assert_eq!(rose.scheme, Scheme::Rose);
         let odd: Settings = toml::from_str("scheme = \"plaid\"").unwrap();
         assert_eq!(odd.scheme, Scheme::Teal);
+    }
+
+    #[test]
+    fn custom_colours_and_the_interface_size_round_trip_and_are_kept_in_range() {
+        let rgb = |r, g, b| Rgb { r, g, b };
+        let colours = CustomColours {
+            bg: rgb(1, 2, 3),
+            surface: rgb(4, 5, 6),
+            raised: rgb(7, 8, 9),
+            border: rgb(10, 11, 12),
+            text: rgb(250, 250, 250),
+            muted: rgb(200, 200, 200),
+            accent: rgb(255, 0, 128),
+            danger: rgb(255, 0, 0),
+        };
+        let s = Settings {
+            scheme: Scheme::Custom,
+            custom_dark: Some(colours),
+            ui_scale: 1.25,
+            ..Settings::default()
+        };
+        let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.scheme, Scheme::Custom);
+        assert_eq!(back.custom_dark, Some(colours));
+        assert_eq!(back.custom_light, None);
+        assert_eq!(back.ui_scale, 1.25);
+        let odd: Settings = toml::from_str("ui_scale = 9.0").unwrap();
+        assert_eq!(odd.sanitized().ui_scale, UI_SCALE_MAX);
+        let odd: Settings = toml::from_str("ui_scale = \"big\"").unwrap();
+        assert_eq!(odd.ui_scale, 1.0);
+        let broken: Settings = toml::from_str("[custom_dark]\nbg = \"#zz\"").unwrap();
+        assert_eq!(
+            broken.custom_dark, None,
+            "a broken table falls back to the default"
+        );
     }
 
     #[test]

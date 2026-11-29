@@ -106,6 +106,8 @@ pub fn apply(ctx: &Context, s: &Settings) {
     for (theme, dark) in [(egui::Theme::Dark, true), (egui::Theme::Light, false)] {
         ctx.set_visuals_of(theme, visuals(&Palette::for_theme(theme, s), dark));
     }
+    // The interface size: everything scales, text and controls alike.
+    ctx.set_zoom_factor(s.ui_scale);
     ctx.set_theme(match s.theme {
         Theme::Dark => ThemePreference::Dark,
         Theme::Light => ThemePreference::Light,
