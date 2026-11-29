@@ -68,6 +68,23 @@ pub struct VinylInput<'a> {
     /// The user's background picture and how strongly it is veiled, when it goes behind the
     /// record too.
     pub backdrop: Option<(&'a TextureHandle, f32)>,
+    /// The user's own vinyl chosen in Settings, if there is one to wear.
+    pub custom: Option<CustomVinyl<'a>>,
+}
+
+/// A vinyl of the user's own, as the mode draws it.
+#[derive(Clone, Copy, Debug)]
+pub struct CustomVinyl<'a> {
+    pub name: &'a str,
+    pub look: CustomLook<'a>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum CustomLook<'a> {
+    /// Drawn from its colours.
+    Drawn(Finish, CoverColours),
+    /// A picture cut to a disc.
+    Picture(&'a Path),
 }
 
 #[derive(Default)]
@@ -87,8 +104,9 @@ pub struct VinylMode {
     hovering: bool,
     finishes: FinishCache,
     local_cover: LocalCover,
-    /// The panel's swatches, rendered for these colours.
-    swatches: Option<(CoverColours, Vec<TextureHandle>)>,
+    /// The panel's swatches, rendered for these colours and the user's own vinyl's key: the
+    /// four drawn finishes, then the user's own if it is drawn.
+    swatches: Option<(CoverColours, Option<u64>, Vec<TextureHandle>)>,
     /// The window's first reported state has been looked at.
     start_checked: bool,
     /// The speed on the slider while it is dragged, before it is saved.
@@ -213,9 +231,21 @@ impl VinylMode {
 
         let shown =
             now_shown::what_plays(&ctx, bar, input.local, &mut self.local_cover, &mut player);
-        let finish = resolve(input.finish, &shown.identity);
-        let key = draw::finish_key(finish, &shown.colours);
-        self.finishes.want(&ctx, finish, shown.colours, key);
+        match (input.finish, input.custom.map(|c| c.look)) {
+            (VinylFinish::Custom, Some(CustomLook::Picture(path))) => {
+                self.finishes
+                    .want_picture(&ctx, path, draw::picture_key(path));
+            }
+            (VinylFinish::Custom, Some(CustomLook::Drawn(finish, colours))) => {
+                let key = draw::finish_key(finish, &colours);
+                self.finishes.want(&ctx, finish, colours, key);
+            }
+            _ => {
+                let finish = resolve(input.finish, &shown.identity);
+                let key = draw::finish_key(finish, &shown.colours);
+                self.finishes.want(&ctx, finish, shown.colours, key);
+            }
+        }
         let finish_texture = self.finishes.texture(&ctx).cloned();
 
         let place = layout(screen);
@@ -387,7 +417,12 @@ impl VinylMode {
 
     fn panel(&mut self, ui: &mut Ui, screen: Rect, p: &Palette, parts: &mut Parts<'_, '_, '_>) {
         let (tr, shown) = (parts.bar.tr, parts.shown);
-        let width = 5.0 * (SWATCH + 16.0) + 32.0;
+        let custom = parts.input.custom;
+        let mut choices = VinylFinish::ALL.to_vec();
+        if custom.is_some() {
+            choices.push(VinylFinish::Custom);
+        }
+        let width = choices.len() as f32 * (SWATCH + 16.0) + 32.0;
         let rect = Rect::from_center_size(
             pos2(screen.center().x, screen.bottom() - STRIP - 110.0),
             vec2(width, 190.0),
@@ -398,59 +433,82 @@ impl VinylMode {
             Rect::from_min_size(rect.min + vec2(20.0, 8.0), vec2(width - 40.0, 22.0)),
             Label::new(RichText::new(&*title).color(p.text_muted)).selectable(false),
         );
+        let drawn_custom = custom.and_then(|c| match c.look {
+            CustomLook::Drawn(finish, colours) => Some((finish, colours)),
+            CustomLook::Picture(_) => None,
+        });
+        let custom_key = drawn_custom.map(|(f, c)| draw::finish_key(f, &c));
         if self
             .swatches
             .as_ref()
-            .is_none_or(|(c, _)| *c != shown.colours)
+            .is_none_or(|(c, k, _)| *c != shown.colours || *k != custom_key)
         {
-            let textures = [
+            let mut wanted: Vec<(Finish, CoverColours)> = [
                 Finish::Black,
                 Finish::Tinted,
                 Finish::Splatter,
                 Finish::Marble,
             ]
             .iter()
-            .map(|finish| {
-                let image = render(*finish, &shown.colours, (SWATCH * 2.0) as u32);
-                let size = [image.width() as usize, image.height() as usize];
-                let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-                ui.ctx()
-                    .load_texture("aria-vinyl-swatch", pixels, egui::TextureOptions::LINEAR)
-            })
+            .map(|finish| (*finish, shown.colours))
             .collect();
-            self.swatches = Some((shown.colours, textures));
+            wanted.extend(drawn_custom);
+            let textures = wanted
+                .iter()
+                .map(|(finish, colours)| {
+                    let image = render(*finish, colours, (SWATCH * 2.0) as u32);
+                    let size = [image.width() as usize, image.height() as usize];
+                    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+                    ui.ctx()
+                        .load_texture("aria-vinyl-swatch", pixels, egui::TextureOptions::LINEAR)
+                })
+                .collect();
+            self.swatches = Some((shown.colours, custom_key, textures));
         }
-        let Some((_, swatches)) = &self.swatches else {
+        // A picture of one's own is shown by the record's own texture while it is worn.
+        let worn = (parts.input.finish == VinylFinish::Custom)
+            .then(|| self.finishes.texture(ui.ctx()).cloned())
+            .flatten();
+        let Some((_, _, swatches)) = &self.swatches else {
             return;
         };
-        for (i, finish) in VinylFinish::ALL.iter().enumerate() {
+        for (i, finish) in choices.iter().enumerate() {
             let centre = pos2(
                 rect.left() + 16.0 + (SWATCH + 16.0) * i as f32 + SWATCH / 2.0 + 8.0,
                 rect.top() + 36.0 + SWATCH / 2.0,
             );
             let area = Rect::from_center_size(centre, vec2(SWATCH, SWATCH));
-            let name = tr.tr(finish_key(*finish));
+            let name = match (finish, custom) {
+                (VinylFinish::Custom, Some(c)) if !c.name.is_empty() => c.name.into(),
+                _ => tr.tr(finish_key(*finish)),
+            };
             let response = ui.interact(area, Id::unique(("aria_vinyl_swatch", i)), Sense::click());
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &*name));
             let painter = ui.painter();
-            let index = match finish {
-                VinylFinish::Black => Some(0),
-                VinylFinish::Tinted => Some(1),
-                VinylFinish::Splatter => Some(2),
-                VinylFinish::Marble => Some(3),
+            let texture = match finish {
+                VinylFinish::Black => swatches.first(),
+                VinylFinish::Tinted => swatches.get(1),
+                VinylFinish::Splatter => swatches.get(2),
+                VinylFinish::Marble => swatches.get(3),
+                VinylFinish::Custom => swatches.get(4).or(worn.as_ref()),
                 VinylFinish::Random => None,
             };
-            match index.and_then(|i| swatches.get(i)) {
+            match texture {
                 Some(texture) => {
                     painter.circle_filled(centre, SWATCH / 2.0, Color32::from_rgb(14, 14, 16));
                     crate::artwork::paint_cover(painter, area, (SWATCH / 2.0) as u8, texture);
                 }
                 None => {
+                    let icon = if *finish == VinylFinish::Custom {
+                        icons::PALETTE
+                    } else {
+                        icons::SHUFFLE
+                    };
                     painter.circle_filled(centre, SWATCH / 2.0, p.surface_raised);
                     painter.text(
                         centre,
                         egui::Align2::CENTER_CENTER,
-                        icons::SHUFFLE,
+                        icon,
                         icon_font(22.0),
                         p.text,
                     );
@@ -560,6 +618,7 @@ pub fn finish_key(finish: VinylFinish) -> &'static str {
         VinylFinish::Tinted => "vinyl-finish-tinted",
         VinylFinish::Splatter => "vinyl-finish-splatter",
         VinylFinish::Marble => "vinyl-finish-marble",
+        VinylFinish::Custom => "vinyl-finish-custom",
     }
 }
 

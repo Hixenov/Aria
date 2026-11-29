@@ -54,6 +54,12 @@ Everything Aria writes stays on your machine:
 9. `aria.lock`, in the data folder (since 0.2.4): an empty file that the running copy of Aria
    holds locked, so that a second copy knows it is open. It holds no data and may be deleted
    while Aria is closed.
+10. `appearance\`, in the data folder (since 0.5.7): Aria's copies of the pictures you choose
+   for the background (`background-<number>.<extension>`) and for vinyls of your own
+   (`vinyl-<number>.<extension>`), so they stay when the originals move. Aria removes its copy
+   when you remove or replace the picture or delete the vinyl; it never touches the original.
+   Nothing about them is sent anywhere. `settings.toml` holds their file names, and your own
+   schemes' and vinyls' names and colours.
 
 Aria only reads your audio files; it never writes to or deletes them. Removing a folder from
 the library removes its tracks' rows from `library.db`, not the files. Favorites, playlist
@@ -221,7 +227,7 @@ disconnect, it makes no request to Spotify or anyone else.
 
 - **From your files.** A track's `.lrc` file and its lyrics tags are read when its lyrics show.
   Nothing is sent for them.
-- **From LRCLIB, only if you allow it.** While "Look up lyrics online" is on (Settings, General;
+- **From LRCLIB, only if you allow it.** While "Look up lyrics online" is on (Settings, Lyrics;
   off by default, or the "Look up on LRCLIB" button), Aria asks LRCLIB (`https://lrclib.net`)
   for a track that has no lyrics of its own, when its lyrics show on screen (not while Aria is
   minimized or in the tray). It sends the title, the

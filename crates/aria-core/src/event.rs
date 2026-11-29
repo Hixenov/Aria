@@ -27,7 +27,7 @@ pub enum Event {
     SettingsSaved,
     /// The backend replaced the settings (for example, reset them to the
     /// defaults); the UI adopts these.
-    SettingsReplaced(Settings),
+    SettingsReplaced(Box<Settings>),
     /// A notice to show the user.
     Notice(Notice),
     /// The library changed; this is how it now is.

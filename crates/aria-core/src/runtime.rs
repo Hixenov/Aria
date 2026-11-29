@@ -894,7 +894,7 @@ impl Worker {
                 spotify_play_in_aria: on,
                 ..self.settings.clone()
             };
-            self.emit([Event::SettingsReplaced(settings.clone())]);
+            self.emit([Event::SettingsReplaced(Box::new(settings.clone()))]);
             self.apply(settings);
         }
     }
@@ -907,7 +907,7 @@ impl Worker {
         }
         .sanitized();
         if settings.spotify_device != self.settings.spotify_device {
-            self.emit([Event::SettingsReplaced(settings.clone())]);
+            self.emit([Event::SettingsReplaced(Box::new(settings.clone()))]);
             self.apply(settings);
         }
     }
@@ -1067,7 +1067,7 @@ impl Worker {
             chat::MICROPHONE_OFF
         };
         self.emit([
-            Event::SettingsReplaced(settings.clone()),
+            Event::SettingsReplaced(Box::new(settings.clone())),
             Event::Notice(notice),
         ]);
         self.apply(settings);
@@ -1137,7 +1137,10 @@ impl Worker {
             },
             ..settings
         };
-        self.emit([Event::Notice(notice), Event::SettingsReplaced(kept.clone())]);
+        self.emit([
+            Event::Notice(notice),
+            Event::SettingsReplaced(Box::new(kept.clone())),
+        ]);
         kept
     }
 
@@ -1185,7 +1188,7 @@ impl Worker {
         self.deadline = None;
         let defaults = self.defaults();
         let outcome = self.save(defaults.clone()).await;
-        let mut batch = vec![Event::SettingsReplaced(defaults)];
+        let mut batch = vec![Event::SettingsReplaced(Box::new(defaults))];
         batch.extend(outcome);
         self.emit(batch);
     }
@@ -1912,7 +1915,7 @@ mod tests {
         let kept = with_theme(Theme::Dark);
         let taken = Event::Notice(Notice::new(NoticeLevel::Warning, "hotkey-taken"));
         drain_until(&handle, |e| {
-            e.contains(&taken) && e.contains(&Event::SettingsReplaced(kept.clone()))
+            e.contains(&taken) && e.contains(&Event::SettingsReplaced(Box::new(kept.clone())))
         });
         // A free one is taken as it is.
         let free = Settings {
@@ -2239,13 +2242,13 @@ music/two.flac
             ..with_cable()
         };
         drain_until(&handle, |e| {
-            e.contains(&Event::SettingsReplaced(on.clone()))
+            e.contains(&Event::SettingsReplaced(Box::new(on.clone())))
                 && e.contains(&microphone_notice("microphone-on"))
         });
 
         handle.send(Command::ToggleMicrophone);
         drain_until(&handle, |e| {
-            e.contains(&Event::SettingsReplaced(with_cable()))
+            e.contains(&Event::SettingsReplaced(Box::new(with_cable())))
                 && e.contains(&microphone_notice("microphone-off"))
         });
         assert!(handle.shutdown(MAX));
@@ -2292,7 +2295,7 @@ music/two.flac
 
         handle.send(Command::ToggleMicrophone);
         drain_until(&handle, |e| {
-            e.contains(&Event::SettingsReplaced(Settings::default()))
+            e.contains(&Event::SettingsReplaced(Box::default()))
                 && e.contains(&microphone_notice("microphone-off"))
         });
         assert!(handle.shutdown(MAX));
@@ -2315,7 +2318,7 @@ music/two.flac
             ..dark
         };
         drain_until(&handle, |e| {
-            e.contains(&Event::SettingsReplaced(on.clone()))
+            e.contains(&Event::SettingsReplaced(Box::new(on.clone())))
         });
         assert!(handle.shutdown(MAX));
     }
@@ -2413,7 +2416,7 @@ music/two.flac
             ..Settings::default()
         }));
         drain_until(&handle, |e| {
-            e.contains(&taken) && e.contains(&Event::SettingsReplaced(Settings::default()))
+            e.contains(&taken) && e.contains(&Event::SettingsReplaced(Box::default()))
         });
 
         // Against "Stop all", in the same settings, either way round.
@@ -2453,7 +2456,7 @@ music/two.flac
             ..free.clone()
         }));
         drain_until(&handle, |e| {
-            e.contains(&taken) && e.contains(&Event::SettingsReplaced(free.clone()))
+            e.contains(&taken) && e.contains(&Event::SettingsReplaced(Box::new(free.clone())))
         });
         assert!(handle.shutdown(LIBRARY_MAX));
     }
@@ -2605,7 +2608,7 @@ music/two.flac
         let (waker, _) = counting_waker();
         let handle = Backend::start(Some(sink), no_library(), waker, FAST).unwrap();
         handle.send(Command::ResetSettings);
-        let replaced = Event::SettingsReplaced(Settings::default());
+        let replaced = Event::SettingsReplaced(Box::default());
         drain_until(&handle, |e| {
             e.contains(&replaced) && e.contains(&Event::SettingsSaved)
         });
@@ -2644,7 +2647,7 @@ music/two.flac
             muted: true,
             ..Settings::default()
         };
-        let replaced = Event::SettingsReplaced(kept.clone());
+        let replaced = Event::SettingsReplaced(Box::new(kept.clone()));
         drain_until(&handle, |e| e.contains(&replaced));
         assert!(handle.shutdown(MAX));
         assert_eq!(saved.lock().unwrap().last(), Some(&kept));
@@ -2753,10 +2756,7 @@ music/two.flac
         handle.send(Command::ResetSettings);
         assert!(wait_until(|| wakes.load(Ordering::SeqCst) >= 1, MAX));
         // The whole batch: no save event, since nothing was written.
-        assert_eq!(
-            handle.drain(),
-            [Event::SettingsReplaced(Settings::default())]
-        );
+        assert_eq!(handle.drain(), [Event::SettingsReplaced(Box::default())]);
         assert!(handle.shutdown(MAX));
     }
 

@@ -4,7 +4,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use aria_core::settings::VinylFinish;
+use aria_core::settings::{Rgb, UserVinyl, VinylFinish, VinylStyle};
 use image::{Rgba, RgbaImage};
 
 /// The label (where the cover goes), as a share of the record's diameter.
@@ -19,6 +19,8 @@ pub enum Finish {
     Tinted,
     Splatter,
     Marble,
+    /// The main colour itself, opaque (for a vinyl of the user's own).
+    Solid,
 }
 
 const DRAWN: [Finish; 4] = [
@@ -129,7 +131,72 @@ pub fn resolve(finish: VinylFinish, identity: &str) -> Finish {
             let index = usize::try_from(fnv1a(identity.as_bytes()) % 4).unwrap_or(0);
             DRAWN[index]
         }
+        // Drawn from the user's own vinyl by [`drawn`]; without one, black.
+        VinylFinish::Custom => Finish::Black,
     }
+}
+
+/// How a vinyl of the user's own is drawn, from its colours; `None` for a picture.
+pub fn drawn(vinyl: &UserVinyl) -> Option<(Finish, CoverColours)> {
+    let finish = match vinyl.style {
+        VinylStyle::Solid => Finish::Solid,
+        VinylStyle::Splatter => Finish::Splatter,
+        VinylStyle::Marble => Finish::Marble,
+        VinylStyle::Picture => return None,
+    };
+    let rgb = |c: Rgb| [c.r, c.g, c.b];
+    let [main, first, second] = vinyl.colours;
+    Some((
+        finish,
+        CoverColours {
+            main: rgb(main),
+            accents: [rgb(first), rgb(second)],
+            neutral: false,
+        },
+    ))
+}
+
+/// The picture at `path` as a record, see [`picture`]; `None` if it cannot be read.
+pub fn picture_file(path: &std::path::Path, size: u32) -> Option<RgbaImage> {
+    let image = image::open(path).ok()?.into_rgba8();
+    Some(picture(&image, size))
+}
+
+/// `image` as a record of `size`: its middle square, scaled to the size, cut to a disc with
+/// the label hole, and lightly grooved.
+pub fn picture(image: &RgbaImage, size: u32) -> RgbaImage {
+    let size = size.max(16);
+    let (w, h) = image.dimensions();
+    if w == 0 || h == 0 {
+        return RgbaImage::new(size, size);
+    }
+    let side = w.min(h);
+    let square =
+        image::imageops::crop_imm(image, (w - side) / 2, (h - side) / 2, side, side).to_image();
+    let mut out =
+        image::imageops::resize(&square, size, size, image::imageops::FilterType::Triangle);
+    let centre = size as f32 / 2.0;
+    let outer = centre - 1.0;
+    let label = LABEL_RATIO * size as f32 / 2.0;
+    for (x, y, px) in out.enumerate_pixels_mut() {
+        let dx = x as f32 + 0.5 - centre;
+        let dy = y as f32 + 0.5 - centre;
+        let r = (dx * dx + dy * dy).sqrt();
+        let coverage = (outer - r + 0.5).clamp(0.0, 1.0) * (r - label + 0.5).clamp(0.0, 1.0);
+        let t = ((r - label) / (outer - label)).clamp(0.0, 1.0);
+        let shade = 0.9 + grooves(r, t, size) * 0.12;
+        let [red, green, blue, a] = px.0;
+        let alpha = f32::from(a) / 255.0 * coverage;
+        *px = Rgba(pixel(
+            [
+                f32::from(red) * shade,
+                f32::from(green) * shade,
+                f32::from(blue) * shade,
+            ],
+            alpha,
+        ));
+    }
+    out
 }
 
 /// FNV-1a, 64 bits.
@@ -193,6 +260,11 @@ pub fn render(finish: Finish, colours: &CoverColours, size: u32) -> RgbaImage {
                         alpha = alpha * (1.0 - amount) + 0.97 * amount;
                     }
                     (rgb, alpha)
+                }
+                Finish::Solid => {
+                    let [r, g, b] = colours.main.map(f32::from);
+                    let shade = 0.86 + groove * 0.25 + grain * 0.04;
+                    ([r * shade, g * shade, b * shade], 1.0)
                 }
                 Finish::Marble => {
                     let rgb = marble(x as f32, y as f32, size, colours);
@@ -525,6 +597,61 @@ mod tests {
             render(Finish::Black, &colours, TEXTURE_SIZE).dimensions(),
             (1024, 1024)
         );
+    }
+
+    #[test]
+    fn a_vinyl_of_ones_own_is_drawn_in_its_own_colours() {
+        let rgb = |r, g, b| Rgb { r, g, b };
+        let mut mine = UserVinyl {
+            name: "Mine".to_owned(),
+            style: VinylStyle::Solid,
+            colours: [rgb(200, 30, 30), rgb(250, 250, 250), rgb(0, 0, 0)],
+            picture: None,
+        };
+        let (finish, colours) = drawn(&mine).unwrap();
+        assert_eq!(finish, Finish::Solid);
+        assert_eq!(colours.main, [200, 30, 30]);
+        assert_eq!(colours.accents, [[250, 250, 250], [0, 0, 0]]);
+        assert!(!colours.neutral);
+        let image = render(finish, &colours, TEST_SIZE);
+        let c = TEST_SIZE / 2;
+        let ring = image.get_pixel(c + (TEST_SIZE as f32 * 0.4) as u32, c).0;
+        assert_eq!(ring[3], 255, "solid is opaque");
+        assert!(ring[0] > 120 && ring[1] < 60 && ring[2] < 60, "{ring:?}");
+        mine.style = VinylStyle::Marble;
+        assert_eq!(drawn(&mine).map(|(f, _)| f), Some(Finish::Marble));
+        mine.style = VinylStyle::Splatter;
+        assert_eq!(drawn(&mine).map(|(f, _)| f), Some(Finish::Splatter));
+        mine.style = VinylStyle::Picture;
+        assert!(drawn(&mine).is_none(), "a picture is not drawn");
+        assert_eq!(resolve(VinylFinish::Custom, "x"), Finish::Black);
+    }
+
+    #[test]
+    fn a_picture_is_cut_to_a_disc_with_the_label_hole() {
+        let wide = RgbaImage::from_fn(300, 200, |x, _| {
+            if !(50..250).contains(&x) {
+                Rgba([255, 0, 0, 255])
+            } else {
+                Rgba([0, 200, 0, 255])
+            }
+        });
+        let image = picture(&wide, TEST_SIZE);
+        assert_eq!(image.dimensions(), (TEST_SIZE, TEST_SIZE));
+        let c = TEST_SIZE / 2;
+        assert_eq!(alpha(&image, 0, 0), 0, "corner");
+        assert_eq!(alpha(&image, c, c), 0, "label hole");
+        let edge = image.get_pixel(c + (TEST_SIZE as f32 * 0.45) as u32, c).0;
+        assert_eq!(edge[3], 255);
+        assert!(
+            edge[1] > 120 && edge[0] < 60,
+            "the middle square is kept, its sides cut: {edge:?}"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("p.png");
+        wide.save(&file).unwrap();
+        assert!(picture_file(&file, TEST_SIZE).is_some());
+        assert!(picture_file(&dir.path().join("none.png"), TEST_SIZE).is_none());
     }
 
     #[test]

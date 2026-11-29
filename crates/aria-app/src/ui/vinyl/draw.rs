@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 use image::RgbaImage;
 
-use super::finish::{CoverColours, Finish, LABEL_RATIO, TEXTURE_SIZE, render};
+use super::finish::{CoverColours, Finish, LABEL_RATIO, TEXTURE_SIZE, picture_file, render};
 use super::layout::Layout;
 
 /// For textures drawn smaller than they are and turning: mipmaps keep fine grooves from
@@ -263,6 +263,13 @@ fn play_angle(layout: &Layout, length: f32, rest: f32) -> f32 {
     (lo + hi) / 2.0
 }
 
+/// What a render is of.
+enum Job {
+    Drawn(Finish, CoverColours),
+    /// A picture of the user's own; black if it cannot be read.
+    Picture(std::path::PathBuf),
+}
+
 /// Finishes rendered on a thread, keyed by what was rendered. The newest render for the current
 /// key is shown; until it arrives, the last one shown stays.
 pub struct FinishCache {
@@ -287,6 +294,15 @@ impl Default for FinishCache {
 impl FinishCache {
     /// Asks for `finish` in `colours`, unless `key` is already wanted.
     pub fn want(&mut self, ctx: &egui::Context, finish: Finish, colours: CoverColours, key: u64) {
+        self.ask(ctx, Job::Drawn(finish, colours), key);
+    }
+
+    /// Asks for the picture at `path` as a record, unless `key` is already wanted.
+    pub fn want_picture(&mut self, ctx: &egui::Context, path: &std::path::Path, key: u64) {
+        self.ask(ctx, Job::Picture(path.to_path_buf()), key);
+    }
+
+    fn ask(&mut self, ctx: &egui::Context, job: Job, key: u64) {
         if self.wanted == Some(key) {
             return;
         }
@@ -295,7 +311,13 @@ impl FinishCache {
         let spawned = thread::Builder::new()
             .name("aria-vinyl".to_owned())
             .spawn(move || {
-                let image = render(finish, &colours, TEXTURE_SIZE);
+                let image = match job {
+                    Job::Drawn(finish, colours) => render(finish, &colours, TEXTURE_SIZE),
+                    Job::Picture(path) => picture_file(&path, TEXTURE_SIZE).unwrap_or_else(|| {
+                        tracing::warn!("the vinyl picture could not be read");
+                        render(Finish::Black, &CoverColours::neutral(), TEXTURE_SIZE)
+                    }),
+                };
                 // Fails only once the mode has gone, when nobody wants it.
                 let _ = sender.send((key, image));
                 ctx.request_repaint();
@@ -338,6 +360,14 @@ pub fn finish_key(finish: Finish, colours: &CoverColours) -> u64 {
     hasher.finish()
 }
 
+/// A key for a picture of the user's own, by its file (a new picture is a new file).
+pub fn picture_key(path: &std::path::Path) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    ("picture", path).hash(&mut hasher);
+    hasher.finish()
+}
+
 /// Where to anchor text at the bottom left, for the title block.
 pub const TITLE_ANCHOR: Align2 = Align2::LEFT_BOTTOM;
 
@@ -368,6 +398,23 @@ mod tests {
             Some(b),
             "the older render never replaces it"
         );
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_read_is_black() {
+        let ctx = egui::Context::default();
+        let mut cache = FinishCache::default();
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("gone.png");
+        let key = picture_key(&missing);
+        assert_ne!(key, picture_key(&dir.path().join("other.png")));
+        cache.want_picture(&ctx, &missing, key);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while cache.shown_key() != Some(key) {
+            assert!(Instant::now() < deadline, "the render never came");
+            let _ = cache.texture(&ctx);
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

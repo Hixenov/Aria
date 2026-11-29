@@ -7,6 +7,7 @@ mod library;
 mod playback;
 mod soundboard;
 mod spotify;
+mod vinyls;
 
 use aria_core::{
     i18n::Localizer,
@@ -230,6 +231,8 @@ fn category_cards(ui: &mut Ui, ctx: &mut PageCtx<'_>, s: &mut Settings, category
             group(ui, &palette, &title, |ui| {
                 appearance::background(ui, ctx, s)
             });
+            let title = ctx.tr.tr("settings-record");
+            group(ui, &palette, &title, |ui| vinyls::show(ui, ctx, s));
         }
         Category::Playback => playback::show(ui, ctx, s),
         Category::Equalizer => equalizer::show(ui, ctx.tr, &ctx.palette, s),
@@ -925,6 +928,83 @@ mod tests {
         };
         assert!(settings.user_schemes.is_empty());
         assert_eq!(settings.scheme, Scheme::Teal, "back to Aria's own");
+    }
+
+    #[test]
+    fn a_vinyl_of_ones_own_is_made_from_the_finish_menu_and_can_be_deleted() {
+        use aria_core::settings::{VinylFinish, VinylStyle};
+        let mut harness = page();
+        let label = harness.state().english("vinyl-finish");
+        click_on(&mut harness, Role::ComboBox, &label);
+        harness.run();
+        let new = harness.state().english("vinyl-new");
+        harness
+            .get_by_role(Role::ListBox)
+            .get_by_role_and_label(Role::Button, &new)
+            .click();
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert_eq!(settings.vinyl_finish, VinylFinish::Custom);
+        assert_eq!(settings.user_vinyls.len(), 1);
+        assert_eq!(settings.user_vinyls[0].name, "My vinyl 1");
+        assert_eq!(settings.user_vinyls[0].style, VinylStyle::Solid);
+        let settings = settings.clone();
+        harness.state_mut().out.clear();
+        harness.state_mut().settings = settings;
+        harness.run();
+        let delete = harness.state().english("vinyl-delete");
+        harness
+            .get_by_role_and_label(Role::Button, &delete)
+            .click_accesskit();
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert!(settings.user_vinyls.is_empty());
+        assert_eq!(settings.vinyl_finish, VinylFinish::Black, "back to black");
+    }
+
+    #[test]
+    fn a_ready_finish_is_chosen_from_the_finish_menu() {
+        use aria_core::settings::VinylFinish;
+        let mut harness = page();
+        let label = harness.state().english("vinyl-finish");
+        click_on(&mut harness, Role::ComboBox, &label);
+        harness.run();
+        let marble = harness.state().english("vinyl-finish-marble");
+        harness
+            .get_by_role(Role::ListBox)
+            .get_by_role_and_label(Role::Button, &marble)
+            .click();
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert_eq!(settings.vinyl_finish, VinylFinish::Marble);
+    }
+
+    #[test]
+    fn a_picture_vinyl_shows_the_choose_button_and_no_colours() {
+        use aria_core::settings::{UserVinyl, VinylFinish, VinylStyle, default_vinyl_colours};
+        let mut world = World::new(Collections::default(), LibraryView::default());
+        world.settings.vinyl_finish = VinylFinish::Custom;
+        world.settings.user_vinyls = vec![UserVinyl {
+            name: "Photo".to_owned(),
+            style: VinylStyle::Picture,
+            colours: default_vinyl_colours(),
+            picture: None,
+        }];
+        let harness = harness(world, |ui, world| world.page(ui, show));
+        let choose = harness.state().english("vinyl-picture-choose");
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, &choose)
+                .is_some()
+        );
+        let colour = harness.state().english("vinyl-colour-main");
+        assert!(harness.query_by_label(&colour).is_none());
     }
 
     #[test]

@@ -200,6 +200,9 @@ pub enum VinylFinish {
     Marble,
     /// One of the others, chosen per track.
     Random,
+    /// One of the user's own (since 0.5.7): [`Settings::user_vinyls`] at
+    /// [`Settings::user_vinyl`].
+    Custom,
 }
 
 impl VinylFinish {
@@ -211,6 +214,73 @@ impl VinylFinish {
         VinylFinish::Splatter,
         VinylFinish::Marble,
     ];
+}
+
+/// The most vinyls of their own a user may keep. Their names are as long as a scheme's at most.
+pub const USER_VINYLS_MAX: usize = 20;
+
+/// How a vinyl of the user's own is drawn (since 0.5.7).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum VinylStyle {
+    /// One colour, the first.
+    #[default]
+    Solid,
+    /// Smoky vinyl with streaks of the colours.
+    Splatter,
+    /// Swirls of the colours.
+    Marble,
+    /// A picture of the user's own, cut to a disc.
+    Picture,
+}
+
+impl VinylStyle {
+    /// Every style, in the order the menu lists them.
+    pub const ALL: [VinylStyle; 4] = [
+        VinylStyle::Solid,
+        VinylStyle::Splatter,
+        VinylStyle::Marble,
+        VinylStyle::Picture,
+    ];
+}
+
+/// A vinyl of the user's own (since 0.5.7): a name, a style, its three colours, and for
+/// [`VinylStyle::Picture`] a file name in Aria's `appearance` data folder.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct UserVinyl {
+    pub name: String,
+    #[serde(default)]
+    pub style: VinylStyle,
+    #[serde(default = "default_vinyl_colours")]
+    pub colours: [Rgb; 3],
+    #[serde(default)]
+    pub picture: Option<String>,
+}
+
+/// A deep red with cream and black, for a new vinyl.
+pub fn default_vinyl_colours() -> [Rgb; 3] {
+    [
+        Rgb {
+            r: 168,
+            g: 28,
+            b: 40,
+        },
+        Rgb {
+            r: 240,
+            g: 228,
+            b: 205,
+        },
+        Rgb {
+            r: 18,
+            g: 18,
+            b: 20,
+        },
+    ]
+}
+
+/// Whether `name` is a plain file name, never a path out of its folder.
+fn plain_file_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
 }
 
 /// Log verbosity.
@@ -620,6 +690,12 @@ pub struct Settings {
     /// Whether the picture is also behind the full-screen record.
     #[serde(deserialize_with = "lenient_or_default")]
     pub background_full_screen: bool,
+    /// The user's own vinyls, at most [`USER_VINYLS_MAX`] (since 0.5.7).
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub user_vinyls: Vec<UserVinyl>,
+    /// Which of them the record wears while the finish is [`VinylFinish::Custom`].
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub user_vinyl: usize,
     /// Accent override for the dark theme.
     #[serde(deserialize_with = "lenient_rgb")]
     pub accent_dark: Option<Rgb>,
@@ -806,6 +882,8 @@ impl Default for Settings {
             background: None,
             background_dim: BACKGROUND_DIM_DEFAULT,
             background_full_screen: false,
+            user_vinyls: Vec::new(),
+            user_vinyl: 0,
         }
     }
 }
@@ -856,9 +934,24 @@ impl Settings {
             BACKGROUND_DIM_DEFAULT
         };
         // Only a plain file name, never a path out of the folder.
-        self.background = self.background.take().filter(|name| {
-            !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
-        });
+        self.background = self.background.take().filter(|name| plain_file_name(name));
+        self.user_vinyls.truncate(USER_VINYLS_MAX);
+        for vinyl in &mut self.user_vinyls {
+            vinyl.name = vinyl
+                .name
+                .trim()
+                .chars()
+                .take(USER_SCHEME_NAME_MAX)
+                .collect();
+            vinyl.picture = vinyl.picture.take().filter(|name| plain_file_name(name));
+        }
+        if self.user_vinyl >= self.user_vinyls.len() {
+            self.user_vinyl = 0;
+            if self.user_vinyls.is_empty() && self.vinyl_finish == VinylFinish::Custom {
+                // A vinyl of one's own that is gone: back to black.
+                self.vinyl_finish = VinylFinish::Black;
+            }
+        }
         self.ui_scale = if self.ui_scale.is_finite() {
             self.ui_scale.clamp(UI_SCALE_MIN, UI_SCALE_MAX)
         } else {
@@ -1049,6 +1142,60 @@ mod tests {
             long.user_schemes[0].name.chars().count(),
             USER_SCHEME_NAME_MAX
         );
+    }
+
+    #[test]
+    fn a_vinyl_of_ones_own_is_kept_and_kept_in_range() {
+        let rgb = |r, g, b| Rgb { r, g, b };
+        let mine = UserVinyl {
+            name: "Blue swirl".to_owned(),
+            style: VinylStyle::Marble,
+            colours: [rgb(10, 40, 200), rgb(250, 250, 250), rgb(0, 0, 0)],
+            picture: None,
+        };
+        let s = Settings {
+            vinyl_finish: VinylFinish::Custom,
+            user_vinyls: vec![mine.clone()],
+            user_vinyl: 0,
+            ..Settings::default()
+        };
+        let back: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.vinyl_finish, VinylFinish::Custom);
+        assert_eq!(back.user_vinyls, vec![mine.clone()]);
+        let sparse: Settings = toml::from_str("[[user_vinyls]]\nname = \"x\"").unwrap();
+        assert_eq!(sparse.user_vinyls[0].style, VinylStyle::Solid);
+        assert_eq!(sparse.user_vinyls[0].picture, None);
+        // A chosen vinyl that is gone falls back to black.
+        let gone = Settings {
+            vinyl_finish: VinylFinish::Custom,
+            user_vinyl: 2,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(
+            (gone.vinyl_finish, gone.user_vinyl),
+            (VinylFinish::Black, 0)
+        );
+        // Never a path out of Aria's folder, and the list and names are kept short.
+        let odd = Settings {
+            user_vinyls: vec![
+                UserVinyl {
+                    name: format!("  {}  ", "v".repeat(80)),
+                    style: VinylStyle::Picture,
+                    picture: Some("..\\..\\x.png".to_owned()),
+                    ..mine
+                };
+                30
+            ],
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(odd.user_vinyls.len(), USER_VINYLS_MAX);
+        assert_eq!(
+            odd.user_vinyls[0].name.chars().count(),
+            USER_SCHEME_NAME_MAX
+        );
+        assert_eq!(odd.user_vinyls[0].picture, None);
     }
 
     #[test]

@@ -321,6 +321,25 @@ mod tests {
         "custom-new-name",
         "custom-name",
         "custom-delete",
+        "settings-record",
+        "vinyl-finish-custom",
+        "vinyl-new",
+        "vinyl-new-name",
+        "vinyl-name",
+        "vinyl-delete",
+        "vinyl-style",
+        "vinyl-style-solid",
+        "vinyl-style-splatter",
+        "vinyl-style-marble",
+        "vinyl-style-picture",
+        "vinyl-colour",
+        "vinyl-colour-main",
+        "vinyl-colour-second",
+        "vinyl-colour-third",
+        "vinyl-picture",
+        "vinyl-picture-choose",
+        "vinyl-picture-none",
+        "vinyl-preview",
         "queue-shuffle",
         "queue-play",
         "settings-scheme",
@@ -833,6 +852,7 @@ mod tests {
         args.set("version", "777");
         args.set("percent", "777");
         args.set("reason", "777");
+        args.set("number", 777);
         let en = Localizer::new(Language::En).unwrap();
         // Guard against a vacuous pass: English must use the placeable.
         assert!(en.tr_args("player-coming-in", &args).contains("777"));

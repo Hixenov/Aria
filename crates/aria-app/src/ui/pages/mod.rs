@@ -82,6 +82,8 @@ pub struct PageCtx<'a> {
 pub enum PageAction {
     /// Choose a picture for the background (since 0.5.7).
     ChooseBackground,
+    /// Choose a picture for the chosen vinyl of the user's own (since 0.5.7).
+    ChooseVinylPicture,
     /// For the update checker: check now, or install what was downloaded.
     Update(UpdateRequest),
     /// Apply and save these settings.
