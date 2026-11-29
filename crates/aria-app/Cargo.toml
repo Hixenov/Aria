@@ -20,6 +20,7 @@ embed-resource = { workspace = true }
 [dependencies]
 serde_json = { workspace = true }
 anyhow = { workspace = true }
+aria-audio = { workspace = true }
 aria-core = { workspace = true }
 aria-update = { workspace = true }
 aria-lyrics = { workspace = true }

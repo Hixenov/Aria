@@ -200,6 +200,16 @@ fn general(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
         });
         caption(ui, p, &hint, TextStyle::Small);
         divider(ui);
+        let visualizer = tr.tr("settings-visualizer");
+        let hint = tr.tr("settings-visualizer-hint");
+        row(ui, p, &visualizer, |ui| {
+            let checkbox = Checkbox::without_text(&mut s.visualizer);
+            let response = ui.add(checkbox).accessible_name(&*visualizer);
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
+        });
+        caption(ui, p, &hint, TextStyle::Small);
+        divider(ui);
         let media = tr.tr("settings-media-controls");
         let hint = tr.tr("settings-media-controls-hint");
         row(ui, p, &media, |ui| {

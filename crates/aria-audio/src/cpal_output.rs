@@ -234,9 +234,9 @@ impl AudioOutput for CpalOutput {
     fn add_music_input(
         &mut self,
         capacity_frames: usize,
-        eq: std::sync::Arc<crate::eq::EqShared>,
+        taps: crate::mixer::Taps,
     ) -> Result<InputHandle, AudioError> {
-        self.control.add_input_with_eq(capacity_frames, Some(eq))
+        self.control.add_input_with_taps(capacity_frames, taps)
     }
 
     fn failed(&self) -> bool {

@@ -24,14 +24,14 @@ pub trait AudioOutput: Send {
     /// Add an input whose ring holds `capacity_frames` frames.
     fn add_input(&mut self, capacity_frames: usize) -> Result<InputHandle, AudioError>;
 
-    /// Add the music's input: as [`AudioOutput::add_input`], run through the equalizer `eq`
-    /// follows.
+    /// Add the music's input: as [`AudioOutput::add_input`], with the equalizer and the
+    /// visualizer's scope.
     fn add_music_input(
         &mut self,
         capacity_frames: usize,
-        eq: std::sync::Arc<crate::eq::EqShared>,
+        taps: crate::mixer::Taps,
     ) -> Result<InputHandle, AudioError> {
-        let _ = eq;
+        let _ = taps;
         self.add_input(capacity_frames)
     }
 

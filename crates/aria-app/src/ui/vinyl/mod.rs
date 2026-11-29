@@ -56,6 +56,8 @@ pub struct VinylInput<'a> {
     pub dark: bool,
     /// The current local track and its file, for its large cover.
     pub local: Option<(TrackId, &'a Path)>,
+    /// The music's spectrum, each bar 0 to 1, to draw along the bottom; `None` draws none.
+    pub spectrum: Option<&'a [f32]>,
 }
 
 #[derive(Default)]
@@ -191,6 +193,9 @@ impl VinylMode {
         let mut player = Vec::new();
         ui.painter()
             .rect_filled(screen, 0.0, background(input.dark));
+        if let Some(levels) = input.spectrum {
+            draw_spectrum(ui.painter(), screen, levels, bar.palette.accent, input.dark);
+        }
 
         let shown =
             now_shown::what_plays(&ctx, bar, input.local, &mut self.local_cover, &mut player);
@@ -530,6 +535,37 @@ pub fn finish_key(finish: VinylFinish) -> &'static str {
 }
 
 /// The mode's background, from the theme: a warm paper white, or a dark warm grey.
+/// The spectrum as bars standing on the bottom edge, behind everything else: a fifth of the
+/// height at most, faint enough to stay out of the way.
+fn draw_spectrum(
+    painter: &egui::Painter,
+    screen: Rect,
+    levels: &[f32],
+    accent: Color32,
+    dark: bool,
+) {
+    if levels.is_empty() {
+        return;
+    }
+    let tallest = screen.height() * 0.2;
+    let slot = screen.width() / levels.len() as f32;
+    let width = (slot * 0.62).max(1.0);
+    let alpha = if dark { 70 } else { 90 };
+    let colour = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha);
+    for (index, level) in levels.iter().enumerate() {
+        let height = level.clamp(0.0, 1.0) * tallest;
+        if height < 1.0 {
+            continue;
+        }
+        let left = screen.left() + slot * index as f32 + (slot - width) / 2.0;
+        let rect = Rect::from_min_max(
+            egui::pos2(left, screen.bottom() - height),
+            egui::pos2(left + width, screen.bottom()),
+        );
+        painter.rect_filled(rect, width / 3.0, colour);
+    }
+}
+
 fn background(dark: bool) -> Color32 {
     if dark {
         Color32::from_rgb(28, 26, 27)

@@ -233,6 +233,7 @@ fn main() -> anyhow::Result<()> {
         logging: logging.as_ref().map(LoggingHandle::level),
         paths,
         clock: None,
+        scope: None,
         hotkeys,
         instance,
         launcher: Some(Box::new(aria_app::update::launch_installer)),

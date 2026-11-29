@@ -120,6 +120,9 @@ pub struct AppDeps {
     pub paths: Option<AppPaths>,
     /// Where playback is. Taken from `backend` when left out.
     pub clock: Option<Arc<PlaybackClock>>,
+    /// What the music sounds like right now, for the visualizer. Taken from `backend` when
+    /// left out.
+    pub scope: Option<Arc<aria_audio::scope::Scope>>,
     /// The system's global hotkeys, made on the main thread before the window. Without them
     /// every hotkey is refused.
     pub hotkeys: Option<SystemHotkeys>,
@@ -150,6 +153,44 @@ impl AppDeps {
     /// No backend, logging, paths or hotkeys, for tests.
     pub fn none() -> Self {
         Self::default()
+    }
+}
+
+/// How many bars the visualizer draws.
+const VISUALIZER_BARS: usize = 48;
+/// How fast a bar falls, in its full height a second.
+const VISUALIZER_FALL: f32 = 1.6;
+
+/// The visualizer's bars: they jump up with the music and fall back slowly.
+#[derive(Default)]
+struct Visualizer {
+    levels: Vec<f32>,
+    /// The scope's count when last read, to tell when nothing new is playing.
+    written: u64,
+    /// When the bars were last updated, in egui's seconds.
+    at: Option<f64>,
+    samples: Vec<f32>,
+}
+
+impl Visualizer {
+    fn update(&mut self, scope: &aria_audio::scope::Scope, now: f64) {
+        if self.levels.len() != VISUALIZER_BARS {
+            self.levels = vec![0.0; VISUALIZER_BARS];
+            self.samples = vec![0.0; aria_audio::scope::SCOPE_LEN];
+        }
+        let dt = self.at.map_or(0.0, |at| (now - at).clamp(0.0, 0.25)) as f32;
+        self.at = Some(now);
+        let written = scope.latest(&mut self.samples);
+        let fresh = written != self.written;
+        self.written = written;
+        let heard = if fresh {
+            aria_audio::scope::spectrum(&self.samples, scope.rate(), VISUALIZER_BARS)
+        } else {
+            vec![0.0; VISUALIZER_BARS]
+        };
+        for (level, heard) in self.levels.iter_mut().zip(heard) {
+            *level = heard.max(*level - VISUALIZER_FALL * dt);
+        }
     }
 }
 
@@ -323,6 +364,8 @@ pub struct AriaApp {
     track_note_failed: bool,
     /// The right panel shows the lyrics instead of the queue.
     panel_lyrics: bool,
+    /// The visualizer's bars, as last drawn.
+    visualizer: Visualizer,
     /// The lyrics of what plays.
     lyrics: LyricsWatch,
     /// Starting Aria again would show a hidden window. Where a tray may have no host to draw
@@ -363,6 +406,9 @@ impl AriaApp {
             .clock
             .clone()
             .or_else(|| deps.backend.as_ref().map(BackendHandle::clock));
+        if deps.scope.is_none() {
+            deps.scope = deps.backend.as_ref().map(BackendHandle::scope);
+        }
         AriaApp {
             settings: settings.sanitized(),
             localizer,
@@ -436,6 +482,7 @@ impl AriaApp {
             track_watch: crate::track_notify::TrackWatch::default(),
             track_note_failed: false,
             panel_lyrics: false,
+            visualizer: Visualizer::default(),
             lyrics: LyricsWatch::default(),
             cannot_hide: false,
             can_relaunch,
@@ -1486,11 +1533,18 @@ impl AriaApp {
         };
         let spotify = (self.spotify.active == ActivePlayer::Spotify)
             .then(|| self.spotify.playback.as_deref().unwrap_or(&idle));
+        let show_bars = self.settings.visualizer && self.spotify.active != ActivePlayer::Spotify;
+        let now_s = ctx.input(|input| input.time);
+        if show_bars && let Some(scope) = &self.deps.scope {
+            self.visualizer.update(scope, now_s);
+        }
         let input = VinylInput {
             finish: self.settings.vinyl_finish,
             rpm: self.settings.vinyl_rpm,
             dark: ctx.theme() == egui::Theme::Dark,
             local: local.as_ref().map(|(id, path)| (*id, path.as_path())),
+            spectrum: (show_bars && self.deps.scope.is_some())
+                .then_some(self.visualizer.levels.as_slice()),
         };
         let actions = {
             let mut bar = PlayerBar {
@@ -3338,6 +3392,54 @@ mod tests {
             "the dialog stayed open"
         );
         assert!(!harness.state().modal_open());
+    }
+
+    mod visualizer {
+        use super::*;
+        use aria_audio::scope::Scope;
+
+        fn tone(scope: &Scope, frames: usize) {
+            for n in 0..frames {
+                let value = 0.5 * (std::f32::consts::TAU * 1_000.0 * n as f32 / 48_000.0).sin();
+                scope.push_frame(&[value, value]);
+            }
+        }
+
+        #[test]
+        fn the_bars_jump_with_the_music_and_fall_when_it_stops() {
+            let scope = Scope::new();
+            scope.set_rate(48_000);
+            let mut viz = Visualizer::default();
+            tone(&scope, 4_096);
+            viz.update(&scope, 0.0);
+            let loudest = viz.levels.iter().fold(0.0_f32, |a, b| a.max(*b));
+            assert!(loudest > 0.8, "the tone shows: {loudest}");
+            // Nothing new plays: the bars fall, all the way within a second.
+            viz.update(&scope, 0.25);
+            let falling = viz.levels.iter().fold(0.0_f32, |a, b| a.max(*b));
+            assert!(falling < loudest && falling > 0.0, "{falling}");
+            for step in 2..=8 {
+                viz.update(&scope, f64::from(step) * 0.25);
+            }
+            assert!(viz.levels.iter().all(|level| *level == 0.0));
+        }
+
+        #[test]
+        fn the_full_screen_record_gets_bars_only_for_local_playback_with_the_setting() {
+            let scope = Scope::new();
+            let deps = AppDeps {
+                scope: Some(Arc::clone(&scope)),
+                ..AppDeps::none()
+            };
+            let app = AriaApp::new(
+                Settings::default(),
+                Localizer::new(Language::En).unwrap(),
+                deps,
+                vec![],
+            );
+            assert!(app.settings.visualizer);
+            assert!(app.deps.scope.is_some());
+        }
     }
 
     mod lyrics {

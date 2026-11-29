@@ -923,6 +923,24 @@ fn pause_stops_consumption() {
 }
 
 #[test]
+fn the_scope_hears_the_music_but_not_the_volume() {
+    let rig = Rig::new(STEREO_44K);
+    rig.send(SetVolume(0.0));
+    let scope = rig.engine.scope();
+    rig.start(track(1, "tone.flac"));
+    let heard = rig.output(0).pull(8_192);
+    assert!(heard.iter().all(|sample| *sample == 0.0), "the volume is 0");
+    let mut latest = vec![0.0; 2_048];
+    let written = scope.latest(&mut latest);
+    assert!(written >= 2_048, "{written}");
+    assert!(
+        latest.iter().any(|sample| sample.abs() > 0.05),
+        "the scope hears the tone"
+    );
+    assert_eq!(scope.rate(), 44_100);
+}
+
+#[test]
 fn the_equalizer_reaches_the_music() {
     let peak = |eq: Option<aria_audio::eq::EqParams>| {
         let rig = Rig::new(STEREO_44K);

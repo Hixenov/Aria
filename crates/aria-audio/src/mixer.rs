@@ -94,6 +94,14 @@ impl Drop for InputHandle {
 /// The most channels the equalizer filters; a wider output plays without it.
 const EQ_CHANNELS: usize = 8;
 
+/// What the music's input carries besides its audio: the equalizer it runs through and the
+/// scope the visualizer reads.
+#[derive(Clone, Default)]
+pub struct Taps {
+    pub eq: Option<Arc<crate::eq::EqShared>>,
+    pub scope: Option<Arc<crate::scope::Scope>>,
+}
+
 /// The mixer's end of one input.
 struct MixInput {
     reader: Consumer<f32>,
@@ -107,6 +115,8 @@ struct MixInput {
     fade: usize,
     /// The equalizer, for the music's input only.
     eq: Option<crate::eq::EqRun>,
+    /// Where the music's frames go for the visualizer, after the equalizer.
+    scope: Option<Arc<crate::scope::Scope>>,
 }
 
 impl MixInput {
@@ -132,6 +142,7 @@ impl MixInput {
         let total = out.len() / channels;
         let gain_step = (target_gain - self.gain) / total as f32;
         let eq_on = channels <= EQ_CHANNELS && self.eq.as_mut().is_some_and(|eq| !eq.is_flat());
+        let tapped = channels <= EQ_CHANNELS && (eq_on || self.scope.is_some());
         let mut done = 0;
         while done < total {
             let clearing = clear_to != self.cleared;
@@ -179,13 +190,18 @@ impl MixInput {
                 };
                 let gain = self.gain + gain_step * (done + index + 1) as f32;
                 let scale = gain * (self.fade as f32 / fade_frames as f32);
-                if eq_on && let Some(eq) = &mut self.eq {
+                if tapped {
                     let mut scratch = [0.0_f32; EQ_CHANNELS];
                     let scratch = &mut scratch[..channels];
                     for (slot, sample) in scratch.iter_mut().zip(&mut samples) {
                         *slot = *sample;
                     }
-                    eq.process_frame(scratch);
+                    if eq_on && let Some(eq) = &mut self.eq {
+                        eq.process_frame(scratch);
+                    }
+                    if let Some(scope) = &self.scope {
+                        scope.push_frame(scratch);
+                    }
                     for (mixed, sample) in frame.iter_mut().zip(scratch.iter()) {
                         *mixed += sample * scale;
                     }
@@ -322,6 +338,16 @@ impl MixerControl {
         capacity_frames: usize,
         eq: Option<Arc<crate::eq::EqShared>>,
     ) -> Result<InputHandle, AudioError> {
+        self.add_input_with_taps(capacity_frames, Taps { eq, scope: None })
+    }
+
+    /// Add an input whose ring holds `capacity_frames` frames, with the music's `taps`.
+    pub fn add_input_with_taps(
+        &mut self,
+        capacity_frames: usize,
+        taps: Taps,
+    ) -> Result<InputHandle, AudioError> {
+        let Taps { eq, scope } = taps;
         self.reclaim();
         if self.live >= MAX_INPUTS {
             return Err(AudioError::Device("too many inputs on one output".into()));
@@ -346,6 +372,7 @@ impl MixerControl {
             gain: 1.0,
             fade: 0,
             eq: eq.map(|eq| crate::eq::EqRun::new(eq, self.rate, self.channels)),
+            scope: scope.inspect(|scope| scope.set_rate(self.rate)),
         };
         self.arrivals
             .push(input)

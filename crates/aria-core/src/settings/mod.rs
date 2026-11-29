@@ -313,6 +313,11 @@ fn lenient_lyrics_online<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Err
     lenient(d, false)
 }
 
+/// [`lenient`] for [`Settings::visualizer`]: anything odd keeps it.
+fn lenient_visualizer<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    lenient(d, true)
+}
+
 /// [`lenient`] for [`Settings::history_enabled`].
 fn lenient_history_enabled<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     lenient(d, HISTORY_ENABLED_DEFAULT)
@@ -607,6 +612,9 @@ pub struct Settings {
     /// The equalizer (since 0.5.1).
     #[serde(deserialize_with = "lenient_or_default")]
     pub equalizer: EqualizerSettings,
+    /// Whether the full-screen record shows the music's spectrum along its bottom (since 0.5.2).
+    #[serde(deserialize_with = "lenient_visualizer")]
+    pub visualizer: bool,
 }
 
 impl Default for Settings {
@@ -654,6 +662,7 @@ impl Default for Settings {
             notify_track_change: true,
             lyrics_online: false,
             equalizer: EqualizerSettings::default(),
+            visualizer: true,
         }
     }
 }
@@ -774,6 +783,15 @@ mod tests {
         .sanitized();
         assert_eq!(nan.equalizer.bands, [0.0; EQ_BANDS]);
         assert_eq!(nan.equalizer.preamp, 0.0);
+    }
+
+    #[test]
+    fn the_visualizer_defaults_on() {
+        assert!(Settings::default().visualizer);
+        let off: Settings = toml::from_str("visualizer = false").unwrap();
+        assert!(!off.visualizer);
+        let odd: Settings = toml::from_str("visualizer = 2").unwrap();
+        assert!(odd.visualizer);
     }
 
     #[test]

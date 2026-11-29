@@ -194,6 +194,7 @@ struct PlaybackLink {
     service: PlaybackService,
     events: UnboundedReceiver<EngineEvent>,
     clock: Arc<PlaybackClock>,
+    scope: Arc<aria_audio::scope::Scope>,
     devices: DeviceLister,
     input_devices: DeviceLister,
     /// The settings it started with.
@@ -215,12 +216,14 @@ impl PlaybackLink {
         let input_devices = capture.device_lister();
         let engine = Engine::start(output, capture, on_event)?;
         let clock = engine.clock();
+        let scope = engine.scope();
         let mut service = PlaybackService::new(engine, RandomState::new().hash_one(0_u8));
         service.on_settings(settings);
         Ok(Self {
             service,
             events,
             clock,
+            scope,
             devices,
             input_devices,
             settings: settings.clone(),
@@ -320,6 +323,7 @@ impl Backend {
             service: playback,
             events: engine_events,
             clock,
+            scope,
             devices,
             input_devices,
             settings,
@@ -369,6 +373,7 @@ impl Backend {
             commands,
             events,
             clock,
+            scope,
             done,
             thread,
         })
@@ -384,6 +389,7 @@ pub struct BackendHandle {
     commands: UnboundedSender<Command>,
     events: Receiver<Event>,
     clock: Arc<PlaybackClock>,
+    scope: Arc<aria_audio::scope::Scope>,
     done: Receiver<()>,
     thread: thread::JoinHandle<()>,
 }
@@ -410,6 +416,11 @@ impl BackendHandle {
     /// Where playback is, for the UI to read without waiting.
     pub fn clock(&self) -> Arc<PlaybackClock> {
         Arc::clone(&self.clock)
+    }
+
+    /// What the music sounds like right now, for the visualizer.
+    pub fn scope(&self) -> Arc<aria_audio::scope::Scope> {
+        Arc::clone(&self.scope)
     }
 
     /// Sends [`Command::Shutdown`], then waits up to `timeout` for the

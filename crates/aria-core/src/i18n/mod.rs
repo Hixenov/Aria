@@ -285,6 +285,8 @@ mod tests {
         "lyrics-from-lrclib",
         "settings-lyrics-online",
         "settings-lyrics-online-hint",
+        "settings-visualizer",
+        "settings-visualizer-hint",
         "settings-equalizer",
         "settings-equalizer-on",
         "settings-equalizer-hint",

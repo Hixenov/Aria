@@ -212,6 +212,8 @@ impl Engine {
         let (done_tx, done) = mpsc::sync_channel(1);
         let clock = Arc::new(PlaybackClock::default());
         let worker_clock = Arc::clone(&clock);
+        let scope = crate::scope::Scope::new();
+        let worker_scope = Arc::clone(&scope);
         let thread = thread::Builder::new()
             .name("aria-audio-engine".into())
             .spawn(move || {
@@ -219,11 +221,14 @@ impl Engine {
                     done: done_tx,
                     clock: Arc::clone(&worker_clock),
                 };
-                Worker::new(factory, capture, on_event, worker_clock, idle_grace).run(&received);
+                let mut worker = Worker::new(factory, capture, on_event, worker_clock, idle_grace);
+                worker.scope = worker_scope;
+                worker.run(&received);
             })?;
         Ok(EngineHandle {
             commands,
             clock,
+            scope,
             done,
             thread,
         })
@@ -235,6 +240,7 @@ impl Engine {
 pub struct EngineHandle {
     commands: Sender<EngineCommand>,
     clock: Arc<PlaybackClock>,
+    scope: Arc<crate::scope::Scope>,
     done: Receiver<()>,
     thread: JoinHandle<()>,
 }
@@ -249,6 +255,11 @@ impl EngineHandle {
     /// The clock the engine publishes to.
     pub fn clock(&self) -> Arc<PlaybackClock> {
         Arc::clone(&self.clock)
+    }
+
+    /// The latest music samples, for the visualizer.
+    pub fn scope(&self) -> Arc<crate::scope::Scope> {
+        Arc::clone(&self.scope)
     }
 
     /// Stop the thread, which closes the output, and wait up to `timeout` for it.
@@ -668,6 +679,8 @@ struct Worker {
     mic_lost_with_second: bool,
     /// The equalizer's settings, which the music's input on every output follows.
     eq: Arc<crate::eq::EqShared>,
+    /// Where the music's input on every output writes what it plays, for the visualizer.
+    scope: Arc<crate::scope::Scope>,
 }
 
 impl Worker {
@@ -724,6 +737,7 @@ impl Worker {
             mic_dirty: false,
             mic_lost_with_second: false,
             eq: crate::eq::EqShared::new(),
+            scope: crate::scope::Scope::new(),
         }
     }
 
@@ -1256,8 +1270,11 @@ impl Worker {
             } = opened;
             let format = output.format();
             // One second of audio.
-            let input =
-                output.add_music_input(format.sample_rate as usize, Arc::clone(&self.eq))?;
+            let taps = crate::mixer::Taps {
+                eq: Some(Arc::clone(&self.eq)),
+                scope: Some(Arc::clone(&self.scope)),
+            };
+            let input = output.add_music_input(format.sample_rate as usize, taps)?;
             input.set_gain(self.gain(exclusive));
             input.set_paused(!self.playing);
             Ok(Sink {

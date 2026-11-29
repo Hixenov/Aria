@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-11-29 (visualizer)
+
+Checked with automated tests only (the spectrum is measured on test tones, and the engine test checks the music reaches the visualizer); nobody has watched it yet. See `docs/testing/0.5.2-manual-check.md`.
+
+### Added
+
+- **A visualizer** in the full-screen record: 48 bars along the bottom move with the music Aria plays, from 40 Hz to 16 kHz, spaced by pitch. They jump with the music and fall back slowly, and settle to nothing when the music stops.
+  - It shows what you hear after the equalizer, whatever the volume.
+  - "Visualizer in full screen" (Settings, General, on by default) turns it off.
+
+### Changed
+
+- Version 0.5.2. A new setting, `visualizer`.
+- The music's input keeps its latest 2048 samples for the visualizer, written on the audio thread without waiting or allocating.
+
+### Limits
+
+- Spotify plays in its own player, so its music has no bars.
+- The bars are drawn only in the full-screen record, not in the main window or the mini-player.
+
 ## [0.5.1] - 2026-11-29 (equalizer)
 
 Checked with automated tests only (the filters are measured on test tones, and the engine test hears the change), not by ear. See `docs/testing/0.5.1-manual-check.md`.

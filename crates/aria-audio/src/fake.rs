@@ -280,9 +280,9 @@ impl AudioOutput for FakeOutput {
     fn add_music_input(
         &mut self,
         capacity_frames: usize,
-        eq: std::sync::Arc<crate::eq::EqShared>,
+        taps: crate::mixer::Taps,
     ) -> Result<InputHandle, AudioError> {
-        let input = self.control.add_input_with_eq(capacity_frames, Some(eq))?;
+        let input = self.control.add_input_with_taps(capacity_frames, taps)?;
         self.shared.inputs_added.fetch_add(1, Ordering::AcqRel);
         Ok(input)
     }
