@@ -44,10 +44,18 @@ tracing = { workspace = true }
 rfd = { workspace = true, features = ["xdg-portal"] }
 # The tray through the StatusNotifierItem D-Bus protocol, without GTK.
 tray-icon = { workspace = true, features = ["ksni"] }
+# Track notifications through the freedesktop notification service.
+notify-rust = { workspace = true }
 
-# The Run key, for "Start with the system".
+# Track notifications through the notification center.
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-notification-sys = { workspace = true }
+
+# The Run key, for "Start with the system", and the notifications' app id.
 [target.'cfg(windows)'.dependencies]
 winreg = { workspace = true }
+# Track notifications as WinRT toasts.
+windows = { workspace = true, features = ["UI_Notifications", "Data_Xml_Dom", "Foundation"] }
 
 [lints]
 workspace = true

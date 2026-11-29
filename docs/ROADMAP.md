@@ -35,7 +35,7 @@ Aria opens, the one route Spotify allows for other apps.
    The mini-player came in 0.3.2; media keys and the system's media controls in 0.4.0; 0.4.1
    made the update check stop using GitHub's API, whose hourly limit made it fail; the tray,
    with "Minimize to tray" and "Close to tray", came in 0.4.2; starting with the system in
-   0.4.3. Next: track-change notifications.
+   0.4.3; track-change notifications in 0.4.4, which ends Phase 4.
 5. **Advanced functionality.** LRCLIB lyrics, an equalizer and audio visualizer for local
    playback, crossfading between tracks, additional themes, advanced queue management, and optional Winamp skin support.
 6. **Production release.** Full testing, performance profiling, security and dependency

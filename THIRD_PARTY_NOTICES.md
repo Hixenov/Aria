@@ -63,3 +63,17 @@ Rust crate dependencies are under their own licenses, checked in CI with `cargo-
 
 This table lists the crates added in Phase 3; their own dependencies are in `Cargo.lock` and
 checked in CI.
+
+## Desktop integration (Phase 4)
+
+| Component | License | Used for |
+|-----------|---------|----------|
+| `souvlaki` 0.9 | MIT | Media keys and the system's media controls |
+| `tray-icon` 0.26, with `muda` 0.21 (and `ksni` 0.3 on Linux) | MIT OR Apache-2.0 (tray-icon, muda); Unlicense (ksni) | The tray icon and its menu |
+| `winreg` 0.56 | MIT | "Start with the system" and the notifications' app id on Windows |
+| `windows` 0.62 | MIT OR Apache-2.0 | Track notifications on Windows |
+| `notify-rust` 4.18 | MIT OR Apache-2.0 | Track notifications on Linux |
+| `mac-notification-sys` 0.6 | MIT OR Apache-2.0 | Track notifications on macOS |
+
+This table lists the crates added in Phase 4; their own dependencies are in `Cargo.lock` and
+checked in CI.

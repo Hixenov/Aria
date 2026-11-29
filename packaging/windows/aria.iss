@@ -91,6 +91,9 @@ Root: HKA; Subkey: "Software\Classes\Applications\aria.exe\shell\open\command"; 
 ; "Start with the system" (since 0.4.3): Aria itself writes the value Aria under the user's Run
 ; key. "none" creates nothing here; uninstalling deletes that value, if it is there.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Aria"; Flags: uninsdeletevalue dontcreatekey
+; Track notifications (since 0.4.4): Aria registers its name and icon for them the first time it
+; shows one. Uninstalling removes that key for the user who uninstalls.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\io.github.hixenov.aria"; Flags: uninsdeletekey dontcreatekey
 
 [Run]
 Filename: "{app}\aria.exe"; Description: "{cm:LaunchProgram,Aria}"; Flags: nowait postinstall skipifsilent

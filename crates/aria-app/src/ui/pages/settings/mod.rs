@@ -178,6 +178,16 @@ fn general(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
         });
         caption(ui, p, &hint, TextStyle::Small);
         divider(ui);
+        let notify = tr.tr("settings-notify-track");
+        let hint = tr.tr("settings-notify-track-hint");
+        row(ui, p, &notify, |ui| {
+            let checkbox = Checkbox::without_text(&mut s.notify_track_change);
+            let response = ui.add(checkbox).accessible_name(&*notify);
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(&*hint));
+        });
+        caption(ui, p, &hint, TextStyle::Small);
+        divider(ui);
         let media = tr.tr("settings-media-controls");
         let hint = tr.tr("settings-media-controls-hint");
         row(ui, p, &media, |ui| {
@@ -582,6 +592,19 @@ mod tests {
     fn page() -> egui_kittest::Harness<'static, World> {
         let world = World::new(Collections::default(), LibraryView::default());
         harness(world, |ui, world| world.page(ui, show))
+    }
+
+    #[test]
+    fn the_track_notification_switch_turns_them_off() {
+        let mut harness = page();
+        let label = harness.state().english("settings-notify-track");
+        assert_eq!(label, "Notify when the track changes");
+        click_on(&mut harness, Role::CheckBox, &label);
+        harness.run();
+        let [PageAction::UpdateSettings(settings)] = harness.state().out.as_slice() else {
+            panic!("expected one UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert!(!settings.notify_track_change);
     }
 
     #[test]

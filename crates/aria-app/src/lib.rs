@@ -12,6 +12,7 @@ pub mod media_controls;
 pub mod nav;
 mod shortcuts;
 pub mod spotify;
+pub mod track_notify;
 pub mod tray;
 pub mod ui;
 pub mod update;

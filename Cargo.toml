@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.4.3"
+version = "0.4.4"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -71,6 +71,12 @@ tray-icon = { version = "0.26.1", default-features = false }
 # The Windows registry, for "Start with the system" (the Run key). Already in the tree through
 # embed-resource.
 winreg = "0.56"
+# Track notifications: WinRT toasts on Windows (already in the tree through souvlaki and cpal),
+# the freedesktop service on Linux (4.18 keeps zbus 5, which ksni uses too), and macOS's
+# notification center.
+windows = { version = "0.62.2", default-features = false, features = ["std"] }
+notify-rust = { version = "~4.18.2", default-features = false, features = ["z"] }
+mac-notification-sys = "0.6.15"
 # One Aria at a time: the second copy asks the first to show its window, over a local named pipe.
 interprocess = "2.4.7"
 # Builds Aria's icon into aria.exe on Windows, at build time only.

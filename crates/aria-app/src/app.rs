@@ -138,6 +138,9 @@ pub struct AppDeps {
     /// Started at login: the window starts hidden, waiting in the tray, and appears minimized
     /// if it cannot wait there.
     pub start_hidden: bool,
+    /// Shows track-change notifications ("Notify when the track changes"). Without it none are
+    /// shown.
+    pub notifications: Option<crate::track_notify::Notifications>,
 }
 
 impl AppDeps {
@@ -300,6 +303,10 @@ pub struct AriaApp {
     /// What "Start with the system" was last applied as; `None` until the first frame, which
     /// checks the entry once.
     autostart_applied: Option<bool>,
+    /// Decides when a new track is told with a notification.
+    track_watch: crate::track_notify::TrackWatch,
+    /// The last notification failed; the next failure is not logged again.
+    track_note_failed: bool,
     /// Starting Aria again would show a hidden window. Where a tray may have no host to draw
     /// its icon (Linux and the BSDs), that is the way back, so without it nothing hides.
     can_relaunch: bool,
@@ -408,6 +415,8 @@ impl AriaApp {
             hidden: start_hidden,
             hide_on_start: start_hidden,
             autostart_applied: None,
+            track_watch: crate::track_notify::TrackWatch::default(),
+            track_note_failed: false,
             cannot_hide: false,
             can_relaunch,
             quitting: false,
@@ -554,6 +563,51 @@ impl AriaApp {
         self.run_media_controls(ctx);
         self.run_tray(ctx);
         self.run_autostart(ctx);
+        self.run_track_notes(ctx, Instant::now());
+    }
+
+    /// Tells a new track with a system notification while Aria is in the background ("Notify
+    /// when the track changes"), and brings the window back when one is clicked.
+    fn run_track_notes(&mut self, ctx: &egui::Context, at: Instant) {
+        let clicked = self
+            .deps
+            .notifications
+            .as_ref()
+            .and_then(|notifications| notifications.clicks.as_ref())
+            .is_some_and(|clicks| clicks.try_iter().count() > 0);
+        if clicked {
+            self.show_main_window(ctx);
+        }
+        let background = self.settings.notify_track_change
+            && self.deps.notifications.is_some()
+            && self.in_background(ctx);
+        let now = self.now_playing();
+        let note = self.track_watch.step(now.as_ref(), background, at);
+        if let Some(due) = self.track_watch.due_in(at) {
+            ctx.request_repaint_after(due);
+        }
+        let (Some(note), Some(notifications)) = (note, &mut self.deps.notifications) else {
+            return;
+        };
+        match notifications.show.show(&note) {
+            Ok(()) => self.track_note_failed = false,
+            Err(error) => {
+                if !self.track_note_failed {
+                    tracing::warn!(%error, "a track notification could not be shown");
+                }
+                self.track_note_failed = true;
+            }
+        }
+    }
+
+    /// Aria is in the background: its window hidden, minimized or not focused, and the
+    /// mini-player (which shows the track) not open.
+    fn in_background(&self, ctx: &egui::Context) -> bool {
+        if self.mini.is_open() {
+            return false;
+        }
+        let (minimized, focused) = ctx.input(|i| (i.viewport().minimized, i.viewport().focused));
+        self.hidden || minimized == Some(true) || focused == Some(false)
     }
 
     /// Applies "Start with the system" at the first frame (so the entry follows Aria if it
@@ -3113,6 +3167,128 @@ mod tests {
             "the dialog stayed open"
         );
         assert!(!harness.state().modal_open());
+    }
+
+    mod track_notes {
+        use super::*;
+        use crate::track_notify::{Notifications, ShowNote, TrackNote};
+        use std::sync::Mutex;
+
+        struct Fake(Arc<Mutex<Vec<TrackNote>>>);
+
+        impl ShowNote for Fake {
+            fn show(&mut self, note: &TrackNote) -> Result<(), String> {
+                self.0.lock().unwrap().push(note.clone());
+                Ok(())
+            }
+        }
+
+        /// An app with tracks -1 and -2 and fake notifications, which land in the list.
+        fn app_with(
+            on: bool,
+        ) -> (
+            AriaApp,
+            Arc<Mutex<Vec<TrackNote>>>,
+            std::sync::mpsc::Sender<()>,
+        ) {
+            let shown = Arc::new(Mutex::new(Vec::new()));
+            let (clicks_tx, clicks) = std::sync::mpsc::channel();
+            let deps = AppDeps {
+                notifications: Some(Notifications {
+                    show: Box::new(Fake(Arc::clone(&shown))),
+                    clicks: Some(clicks),
+                }),
+                ..AppDeps::none()
+            };
+            let settings = Settings {
+                language: Some(Language::En),
+                notify_track_change: on,
+                ..Settings::default()
+            };
+            let mut app = AriaApp::new(
+                settings,
+                Localizer::new(Language::En).unwrap(),
+                deps,
+                vec![],
+            );
+            let ctx = egui::Context::default();
+            app.handle_event(
+                &ctx,
+                Event::Opened(Arc::from(vec![
+                    opened_track(-1, "First"),
+                    opened_track(-2, "Second"),
+                ])),
+            );
+            (app, shown, clicks_tx)
+        }
+
+        fn play(app: &mut AriaApp, id: i64) {
+            let ctx = egui::Context::default();
+            app.handle_event(
+                &ctx,
+                Event::Player(PlayerView {
+                    current: Some(aria_library::TrackId(id)),
+                    playing: true,
+                    ..PlayerView::default()
+                }),
+            );
+        }
+
+        /// Plays -1, then -2, stepping the notifications at 0 s, 0.1 s and 2 s.
+        fn change_track(app: &mut AriaApp) {
+            let ctx = egui::Context::default();
+            let t0 = Instant::now();
+            play(app, -1);
+            app.run_track_notes(&ctx, t0);
+            play(app, -2);
+            app.run_track_notes(&ctx, t0 + Duration::from_millis(100));
+            app.run_track_notes(&ctx, t0 + Duration::from_secs(2));
+        }
+
+        #[test]
+        fn a_new_track_in_the_background_is_shown() {
+            let (mut app, shown, _clicks) = app_with(true);
+            app.hidden = true;
+            change_track(&mut app);
+            let shown = shown.lock().unwrap();
+            assert_eq!(shown.len(), 1, "{shown:?}");
+            assert_eq!(shown[0].title, "Second");
+        }
+
+        #[test]
+        fn nothing_is_shown_while_aria_is_in_front() {
+            let (mut app, shown, _clicks) = app_with(true);
+            change_track(&mut app);
+            assert!(shown.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn nothing_is_shown_with_the_switch_off() {
+            let (mut app, shown, _clicks) = app_with(false);
+            app.hidden = true;
+            change_track(&mut app);
+            assert!(shown.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn nothing_is_shown_while_the_mini_player_is_open() {
+            let (mut app, shown, _clicks) = app_with(true);
+            app.hidden = true;
+            let ctx = egui::Context::default();
+            app.toggle_mini(&ctx);
+            assert!(app.mini.is_open());
+            change_track(&mut app);
+            assert!(shown.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn a_click_brings_the_window_back() {
+            let (mut app, _shown, clicks) = app_with(true);
+            app.hidden = true;
+            clicks.send(()).unwrap();
+            app.run_track_notes(&egui::Context::default(), Instant::now());
+            assert!(!app.hidden);
+        }
     }
 
     mod autostart {

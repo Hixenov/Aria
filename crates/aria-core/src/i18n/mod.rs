@@ -271,6 +271,8 @@ mod tests {
         "settings-start-with-system",
         "settings-start-with-system-hint",
         "notice-autostart-failed",
+        "settings-notify-track",
+        "settings-notify-track-hint",
         "tray-show",
         "tray-hide",
         "tray-play",

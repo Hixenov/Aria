@@ -227,6 +227,7 @@ fn main() -> anyhow::Result<()> {
     // 8. The window. The app owns the backend from here and stops it in `on_exit`. `main`
     // keeps `logging` itself, so what is logged after the window closes still reaches the
     // file.
+    let cache_dir = paths.as_ref().map(|paths| paths.cache_dir.clone());
     let deps = AppDeps {
         backend,
         logging: logging.as_ref().map(LoggingHandle::level),
@@ -241,6 +242,11 @@ fn main() -> anyhow::Result<()> {
         // Registers Aria to start at login as the setting says, checked at every start.
         autostart: Some(aria_app::autostart::system()),
         start_hidden: autostart,
+        // Silent notifications of a new track while Aria is in the background.
+        notifications: Some(aria_app::track_notify::system(
+            repaint_waker(Arc::clone(&egui_ctx)),
+            cache_dir,
+        )),
     };
     if let Some(instance) = &deps.instance {
         // Another copy's request wakes the window, minimized or not.

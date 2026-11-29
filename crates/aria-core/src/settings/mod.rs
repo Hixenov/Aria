@@ -303,6 +303,11 @@ fn lenient_start_with_system<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D:
     lenient(d, false)
 }
 
+/// [`lenient`] for [`Settings::notify_track_change`]: anything odd keeps the notifications.
+fn lenient_notify_track_change<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    lenient(d, true)
+}
+
 /// [`lenient`] for [`Settings::history_enabled`].
 fn lenient_history_enabled<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     lenient(d, HISTORY_ENABLED_DEFAULT)
@@ -552,6 +557,10 @@ pub struct Settings {
     /// Whether the system starts Aria at login, waiting in the tray (since 0.4.3).
     #[serde(deserialize_with = "lenient_start_with_system")]
     pub start_with_system: bool,
+    /// Whether a new track is told with a silent system notification while Aria is in the
+    /// background (since 0.4.4).
+    #[serde(deserialize_with = "lenient_notify_track_change")]
+    pub notify_track_change: bool,
 }
 
 impl Default for Settings {
@@ -596,6 +605,7 @@ impl Default for Settings {
             media_controls: MEDIA_CONTROLS_DEFAULT,
             close_to_tray: false,
             start_with_system: false,
+            notify_track_change: true,
         }
     }
 }
@@ -665,6 +675,15 @@ mod tests {
         assert!(on.start_with_system);
         let odd: Settings = toml::from_str("start_with_system = 3").unwrap();
         assert!(!odd.start_with_system);
+    }
+
+    #[test]
+    fn notify_track_change_defaults_on() {
+        assert!(Settings::default().notify_track_change);
+        let off: Settings = toml::from_str("notify_track_change = false").unwrap();
+        assert!(!off.notify_track_change);
+        let odd: Settings = toml::from_str("notify_track_change = 3").unwrap();
+        assert!(odd.notify_track_change);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 use eframe::egui::IconData;
 
 /// The icon, 256 pixels square, as a PNG.
-const PNG: &[u8] = include_bytes!("../../../assets/icon/aria-256.png");
+pub(crate) const PNG: &[u8] = include_bytes!("../../../assets/icon/aria-256.png");
 
 /// The window's icon, or `None` if it cannot be read, when the window keeps the system's.
 pub fn app_icon() -> Option<IconData> {

@@ -5,6 +5,28 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-11-29 (track-change notifications)
+
+The last part of Phase 4. Checked with automated tests only: no notification has been seen on a real desktop yet. See `docs/testing/0.4.4-manual-check.md`.
+
+### Added
+
+- **"Notify when the track changes"** (Settings, General, on by default). When a new track starts while Aria is in the background (hidden in the tray, minimized, or behind another window, and the mini-player closed), the system shows a silent notification with the title, the artist and the album, and the cover when it is a local file.
+  - It waits until the new track has played for 1.5 seconds, so skipping through tracks shows only the one you stop at. The track already there when Aria starts, a pause and resume, and the same track again are not told.
+  - On Windows and Linux a new notification replaces the last one. On Windows a click on it brings Aria's window back.
+  - Works for local files and for Spotify while the player bar shows Spotify.
+
+### Changed
+
+- Version 0.4.4. A new setting, `notify_track_change`.
+- On Windows, Aria registers its name and icon for notifications under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\io.github.hixenov.aria` the first time it shows one, and writes its icon as `notification-icon.png` into its cache folder. Uninstalling removes that key.
+- New dependencies: on Windows the `windows` crate's notification parts (0.62, already used to build Aria); on Linux `notify-rust` 4.18 (MIT OR Apache-2.0); on macOS `mac-notification-sys` 0.6 (MIT OR Apache-2.0).
+
+### Limits
+
+- No cover for Spotify tracks: Windows can't show a web image in a notification from a program without a package.
+- macOS keeps every notification instead of replacing the last one, and a click there or on Linux does what the system does by default.
+
 ## [0.4.3] - 2026-11-27 (start with the system)
 
 The third part of Phase 4. Checked with automated tests only. The startup entries are tested in temporary folders and under a throwaway registry key, never in the real ones, and nobody has logged in with Aria registered yet. See `docs/testing/0.4.3-manual-check.md`.

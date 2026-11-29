@@ -217,6 +217,17 @@ disconnect, it makes no request to Spotify or anyone else.
   Aria asks Spotify for what plays every 15 seconds, and when the track should have ended, while
   its window is minimized (otherwise it stops asking while minimized).
 
+## Track notifications (since 0.4.4)
+
+- **What is shown.** While "Notify when the track changes" is on (Settings, General; on by
+  default) and Aria is in the background, each new track's title, artist and album, and its
+  cover when it is a local file, go to the system's notifications. The system may keep them in
+  its notification center, as it does for any app.
+- **What is written on Windows.** The first notification registers Aria's name and icon under
+  `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\io.github.hixenov.aria`, and Aria's icon
+  is written as `notification-icon.png` into its cache folder. Uninstalling removes the key.
+- **Nothing is sent anywhere** for it.
+
 ## Start with the system (since 0.4.3)
 
 - **What is written.** Only while "Start with the system" is on (Settings, General; off by
