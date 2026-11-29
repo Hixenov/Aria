@@ -40,11 +40,11 @@ pub enum TrayEvent {
     Previous,
     /// Quit for real, whatever "Close to tray" says.
     Quit,
-    /// Open the tray window over the icon (since 0.5.6, on Windows): a right click at this
-    /// place on the screen, in physical pixels.
+    /// Open the tray window over the icon (since 0.5.6, on Windows): a right click at `click`,
+    /// on the icon at `icon` (left, top, right, bottom), in physical pixels of the desktop.
     Popup {
-        x: i32,
-        y: i32,
+        click: [i32; 2],
+        icon: [i32; 4],
     },
 }
 
@@ -180,11 +180,18 @@ fn icon_event(event: &TrayIconEvent, clicks: &ClickState) -> Option<TrayEvent> {
             button: MouseButton::Right,
             button_state: MouseButtonState::Up,
             position,
+            rect,
             ..
-        } if cfg!(windows) => Some(TrayEvent::Popup {
-            x: position.x.round() as i32,
-            y: position.y.round() as i32,
-        }),
+        } if cfg!(windows) => {
+            let left = rect.position.x.round() as i32;
+            let top = rect.position.y.round() as i32;
+            let right = left + i32::try_from(rect.size.width).unwrap_or(0);
+            let bottom = top + i32::try_from(rect.size.height).unwrap_or(0);
+            Some(TrayEvent::Popup {
+                click: [position.x.round() as i32, position.y.round() as i32],
+                icon: [left, top, right, bottom],
+            })
+        }
         _ => None,
     }
 }
@@ -418,7 +425,13 @@ mod tests {
         );
         let right = icon_event(&click(MouseButton::Right, MouseButtonState::Up), &clicks);
         if cfg!(windows) {
-            assert_eq!(right, Some(TrayEvent::Popup { x: 0, y: 0 }));
+            assert_eq!(
+                right,
+                Some(TrayEvent::Popup {
+                    click: [0, 0],
+                    icon: [0, 0, 0, 0]
+                })
+            );
         } else {
             assert_eq!(right, None, "elsewhere the menu opens");
         }

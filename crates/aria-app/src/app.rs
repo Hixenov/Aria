@@ -586,8 +586,9 @@ impl AriaApp {
         }
         self.tell_window_shown(&ctx);
         self.vinyl.leave_restored_fullscreen(&ctx);
-        if !self.vinyl.is_open() && !self.mini.is_open() {
-            // Only the full-screen record and the mini-player show a large cover.
+        if !self.vinyl.is_open() && !self.mini.is_open() && !self.tray_popup.is_open() {
+            // Only the full-screen record, the mini-player and the tray window show a large
+            // cover.
             self.covers.clear_large();
         }
         self.prepare_style(ui);
@@ -690,6 +691,7 @@ impl AriaApp {
                 ctx,
                 &mut bar,
                 local.as_ref().map(|(id, path)| (*id, path.as_path())),
+                &self.monitors,
             )
         };
         for action in actions {
@@ -726,6 +728,14 @@ impl AriaApp {
         self.run_autostart(ctx);
         self.run_track_notes(ctx, Instant::now());
         self.run_lyrics(ctx);
+        if self.tray_popup.is_open() {
+            // While the tray window is open, its frames must be drawn even with Aria
+            // minimized, which Windows otherwise skips: asked for frame by frame.
+            ctx.send_viewport_cmd_to(
+                egui::ViewportId::ROOT,
+                egui::ViewportCommand::RequestPaintWhileHidden,
+            );
+        }
     }
 
     /// While the lyrics show, asks for those of what plays whenever it changes (or LRCLIB was
@@ -1023,14 +1033,19 @@ impl AriaApp {
             TrayEvent::Next => self.send(Command::Next),
             TrayEvent::Previous => self.send(Command::Previous),
             TrayEvent::Quit => self.quit(ctx),
-            TrayEvent::Popup { x, y } => {
-                let ppp = ctx.pixels_per_point().max(0.1);
-                let screen = ctx
-                    .input(|i| i.viewport().monitor_size)
-                    .unwrap_or(egui::vec2(1920.0, 1080.0));
-                let click = egui::pos2(x as f32 / ppp, y as f32 / ppp);
-                self.tray_popup
-                    .open(crate::ui::tray_popup::place(click, screen));
+            TrayEvent::Popup { click, icon } => {
+                let point = |x: i32, y: i32| egui::pos2(x as f32, y as f32);
+                let [left, top, right, bottom] = icon;
+                self.tray_popup.open(
+                    point(click[0], click[1]),
+                    egui::Rect::from_min_max(point(left, top), point(right, bottom)),
+                );
+                // Windows draws nothing for a minimized window: ask for this frame.
+                ctx.send_viewport_cmd_to(
+                    egui::ViewportId::ROOT,
+                    egui::ViewportCommand::RequestPaintWhileHidden,
+                );
+                ctx.request_repaint();
             }
         }
     }
@@ -5569,7 +5584,10 @@ mod tests {
             let ctx = h.ctx.clone();
             h.state_mut().tray_action(
                 &ctx,
-                crate::tray::TrayEvent::Popup { x: 1800, y: 1060 },
+                crate::tray::TrayEvent::Popup {
+                    click: [1800, 1060],
+                    icon: [1790, 1040, 1814, 1080],
+                },
                 false,
             );
             h.run_steps(2);
@@ -5593,7 +5611,10 @@ mod tests {
             let ctx = h.ctx.clone();
             h.state_mut().tray_action(
                 &ctx,
-                crate::tray::TrayEvent::Popup { x: 400, y: 400 },
+                crate::tray::TrayEvent::Popup {
+                    click: [400, 400],
+                    icon: [0, 0, 0, 0],
+                },
                 false,
             );
             h.run_steps(2);

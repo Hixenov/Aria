@@ -11,7 +11,7 @@ Asked for by the user. Checked with automated tests only: nobody has right-click
 
 ### Added
 
-- **The tray window** (Windows). A right click on Aria's tray icon opens a small window over it instead of the plain menu: the cover, the title and the artist, the volume, previous / play-pause / next with the seek bar, and "Open Aria", "Mini player" and "Quit". It follows the colour scheme, works while Aria waits in the tray, and closes when you click elsewhere or press Esc. A left click still shows or hides Aria.
+- **The tray window** (Windows). A right click on Aria's tray icon opens a small window over it instead of the plain menu: the cover, the title and the artist, the volume, previous / play-pause / next with the seek bar, and "Open Aria", "Mini player" and "Quit". It follows the colour scheme, works while Aria is minimized or waits in the tray, opens over the icon on the taskbar's own monitor (whatever its scaling, and whatever side of the screen the taskbar is on), and closes when you click elsewhere or press Esc. A left click still shows or hides Aria.
   - It works for Spotify too: the controls act on whatever the player bar shows.
 
 ### Changed
