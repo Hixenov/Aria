@@ -613,6 +613,16 @@ fn up(id: i64, from_user: bool) -> UpNext {
 
 /// Tracks 1 to 5 are known by the titles "Song 1" to "Song 5".
 fn panel_harness(current: Option<i64>, upcoming: Vec<UpNext>) -> Harness<'static, Panel> {
+    panel_harness_stepping(current, upcoming, 0.25)
+}
+
+/// As [`panel_harness`], with frames `step` seconds apart: double clicks need them closer than
+/// the default quarter second.
+fn panel_harness_stepping(
+    current: Option<i64>,
+    upcoming: Vec<UpNext>,
+    step: f32,
+) -> Harness<'static, Panel> {
     let state = Panel {
         tr: localizer(),
         view: PlayerView {
@@ -629,6 +639,7 @@ fn panel_harness(current: Option<i64>, upcoming: Vec<UpNext>) -> Harness<'static
     };
     Harness::builder()
         .with_size(SIZE)
+        .with_step_dt(step)
         .with_context_setup(fonts::install)
         .build_ui_state(
             |ui, panel: &mut Panel| {
@@ -693,6 +704,57 @@ fn context_rows_have_no_remove_button() {
     assert!(harness.query_by_label(&remove_label("Song 4")).is_none());
     assert!(harness.query_by_label(&remove_label("Song 5")).is_none());
     assert!(harness.query_by_label(&remove_label("Song 1")).is_none());
+}
+
+fn play_label(title: &str) -> String {
+    let mut args = FluentArgs::new();
+    args.set("title", title);
+    localizer().tr_args("queue-play", &args).into_owned()
+}
+
+#[test]
+fn a_double_click_plays_an_upcoming_track_at_once() {
+    let mut harness = mixed();
+    harness.get_by_label(&play_label("Song 4")).click();
+    harness.run();
+    assert!(
+        harness.state().actions.is_empty(),
+        "a single click does nothing"
+    );
+
+    // Two clicks a frame apart, well inside the double-click time.
+    let mut harness = panel_harness_stepping(
+        Some(1),
+        vec![up(2, true), up(3, true), up(4, false), up(5, false)],
+        0.05,
+    );
+    harness.run();
+    let label = play_label("Song 4");
+    harness.get_by_label(&label).click();
+    harness.step();
+    harness.get_by_label(&label).click();
+    harness.run();
+    assert_eq!(harness.state().actions, [QueueAction::Play(2)]);
+}
+
+#[test]
+fn a_user_row_plays_from_its_place_in_the_queue() {
+    let mut harness = mixed();
+    harness
+        .get_by_label(&play_label("Song 3"))
+        .click_accesskit();
+    harness.run();
+    assert_eq!(harness.state().actions, [QueueAction::Play(1)]);
+}
+
+#[test]
+fn shuffle_is_offered_with_user_items() {
+    let mut harness = mixed();
+    harness.get_by_label(&en("queue-shuffle")).click();
+    harness.run();
+    assert_eq!(harness.state().actions, [QueueAction::Shuffle]);
+    let harness = panel_harness(Some(1), vec![up(4, false)]);
+    assert!(harness.query_by_label(&en("queue-shuffle")).is_none());
 }
 
 #[test]

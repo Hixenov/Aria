@@ -1237,6 +1237,8 @@ impl AriaApp {
                 QueueAction::Remove(index) => Command::RemoveFromQueue(index),
                 QueueAction::Move { from, to } => Command::MoveInQueue { from, to },
                 QueueAction::Clear => Command::ClearQueue,
+                QueueAction::Shuffle => Command::ShuffleQueue,
+                QueueAction::Play(at) => Command::JumpInQueue(at),
             });
         }
     }

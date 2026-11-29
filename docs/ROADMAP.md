@@ -39,6 +39,7 @@ Aria opens, the one route Spotify allows for other apps.
 5. **Advanced functionality.** LRCLIB lyrics, an equalizer and audio visualizer for local
    playback, crossfading between tracks, additional themes, advanced queue management, and optional Winamp skin support.
    Lyrics came in 0.5.0, the equalizer in 0.5.1, the visualizer in 0.5.2, lyrics in
-   the full-screen record in 0.5.3, colour schemes in 0.5.4.
+   the full-screen record in 0.5.3, colour schemes in 0.5.4, queue
+   "play now" and shuffle in 0.5.5.
 6. **Production release.** Full testing, performance profiling, security and dependency
    audits, cross-platform builds and installers, documentation, and the 1.0 release.

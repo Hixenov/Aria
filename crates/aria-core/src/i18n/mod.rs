@@ -285,6 +285,8 @@ mod tests {
         "lyrics-from-lrclib",
         "settings-lyrics-online",
         "settings-lyrics-online-hint",
+        "queue-shuffle",
+        "queue-play",
         "settings-scheme",
         "scheme-teal",
         "scheme-midnight",

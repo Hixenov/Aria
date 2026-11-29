@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-11-29 (queue: play now, shuffle)
+
+Checked with automated tests only; nobody has tried it in the real window yet. See `docs/testing/0.5.5-manual-check.md`.
+
+### Added
+
+- **Play a queued track now.** A double click on any upcoming track in the queue (the right panel) plays it at once. One of your own queued tracks leaves the queue and the rest of them stay ahead; a track from the list skips the list's tracks before it. Previous goes back to where you were. Screen readers reach it as "Play … now".
+- **Shuffle the queue.** "Shuffle", beside "Clear" over your own queued tracks, puts them in a random order. The list's own order (and its shuffle setting) is not touched.
+
+### Changed
+
+- Version 0.5.5. Two new backend commands, `ShuffleQueue` and `JumpInQueue`.
+
 ## [0.5.4] - 2026-11-29 (colour schemes)
 
 Checked with automated tests only: every scheme's colours are measured against the WCAG AA contrast rules, in dark and light. Nobody has looked at them on a real screen yet. See `docs/testing/0.5.4-manual-check.md`.

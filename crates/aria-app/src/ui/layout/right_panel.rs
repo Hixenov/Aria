@@ -47,6 +47,10 @@ pub enum QueueAction {
     Move { from: usize, to: usize },
     /// Empty the user queue.
     Clear,
+    /// Put the user queue in a random order.
+    Shuffle,
+    /// Play the upcoming track at this index of the player's upcoming list now.
+    Play(usize),
 }
 
 /// Everything the panel draws from.
@@ -65,8 +69,13 @@ enum Row {
     Heading(&'static str),
     /// The current track.
     Now(TrackId),
-    /// An upcoming track; `user` is its index in the user queue, for the user's own items.
-    Next { track: TrackId, user: Option<usize> },
+    /// An upcoming track; `at` is its index among all the upcoming, `user` its index in the
+    /// user queue, for the user's own items.
+    Next {
+        track: TrackId,
+        at: usize,
+        user: Option<usize>,
+    },
 }
 
 /// Shows the panel while `open`, sliding it in and out as that changes, and returns what the
@@ -110,7 +119,7 @@ fn rows(view: &PlayerView) -> Vec<Row> {
     }
     let mut user = 0;
     let mut headed = [false; 2];
-    for next in &view.upcoming {
+    for (at, next) in view.upcoming.iter().enumerate() {
         let (group, heading) = if next.from_user {
             (0, "queue-next-user")
         } else {
@@ -126,6 +135,7 @@ fn rows(view: &PlayerView) -> Vec<Row> {
         });
         rows.push(Row::Next {
             track: next.track,
+            at,
             user: index,
         });
     }
@@ -157,6 +167,10 @@ fn title(ui: &mut Ui, tr: &Localizer, p: &Palette, has_user: bool, out: &mut Vec
                 if ui.add(Button::new(text).frame(false)).clicked() {
                     out.push(QueueAction::Clear);
                 }
+                let text = RichText::new(tr.tr("queue-shuffle")).color(p.accent);
+                if ui.add(Button::new(text).frame(false)).clicked() {
+                    out.push(QueueAction::Shuffle);
+                }
             });
         }
     });
@@ -181,11 +195,19 @@ fn list(
                     Row::Heading(key) => heading(ui, p, &tr.tr(key)),
                     Row::Now(track) => {
                         let now = NowPlaying::track(*track, queue.snapshot, tr);
-                        track_row(ui, p, queue.artwork.as_deref_mut(), &now, None, out, tr);
+                        let place = Place {
+                            at: None,
+                            user: None,
+                        };
+                        track_row(ui, p, queue.artwork.as_deref_mut(), &now, place, out, tr);
                     }
-                    Row::Next { track, user } => {
+                    Row::Next { track, at, user } => {
                         let now = NowPlaying::track(*track, queue.snapshot, tr);
-                        track_row(ui, p, queue.artwork.as_deref_mut(), &now, *user, out, tr);
+                        let place = Place {
+                            at: Some(*at),
+                            user: *user,
+                        };
+                        track_row(ui, p, queue.artwork.as_deref_mut(), &now, place, out, tr);
                     }
                 }
             }
@@ -206,14 +228,23 @@ fn heading(ui: &mut Ui, p: &Palette, text: &str) {
     row.add(Label::new(text).selectable(false).truncate());
 }
 
-/// One track: its cover, title and artist. A row of the user queue (`user` is its index there)
-/// also has a grip, can be dragged onto another of them, and has a remove button.
+/// Where a row stands: its index among the upcoming tracks (`None` for the current one), and
+/// in the user queue for the user's own.
+#[derive(Clone, Copy)]
+struct Place {
+    at: Option<usize>,
+    user: Option<usize>,
+}
+
+/// One track: its cover, title and artist. An upcoming one plays at once on a double click. A
+/// row of the user queue also has a grip, can be dragged onto another of them, and has a remove
+/// button.
 fn track_row(
     ui: &mut Ui,
     p: &Palette,
     artwork: Option<&mut ArtworkTextures>,
     now: &NowPlaying,
-    user: Option<usize>,
+    place: Place,
     out: &mut Vec<QueueAction>,
     tr: &Localizer,
 ) {
@@ -221,8 +252,11 @@ fn track_row(
     // The row's contents go in a child, so that placing them does not move `ui`'s cursor
     // again: `show_rows` relies on every row being exactly `ROW` tall.
     let mut row = ui.new_child(UiBuilder::new().max_rect(rect));
-    let Some(index) = user else {
+    let Some(index) = place.user else {
         draw_body(&mut row, p, artwork, now, rect.size(), false);
+        if let Some(at) = place.at {
+            play_on_double_click(ui, rect, at, now, out, tr);
+        }
         return;
     };
 
@@ -252,8 +286,36 @@ fn track_row(
         }
     });
 
+    if let Some(at) = place.at {
+        play_on_double_click(ui, body, at, now, out, tr);
+    }
     if let Some(from) = reorder::drop_target(ui, p, rect, index) {
         out.extend(drop_action(from, index));
+    }
+}
+
+/// Plays the upcoming track at `at` when `rect` is double-clicked, or clicked through
+/// assistive technology, which cannot double-click. It senses clicks only, so a drag of the row
+/// still reaches its grip.
+fn play_on_double_click(
+    ui: &mut Ui,
+    rect: Rect,
+    at: usize,
+    now: &NowPlaying,
+    out: &mut Vec<QueueAction>,
+    tr: &Localizer,
+) {
+    let id = ui.make_persistent_id(("aria_queue_play", at));
+    let response = ui.interact(rect, id, Sense::click());
+    let mut args = FluentArgs::new();
+    args.set("title", now.title.as_str());
+    let label = tr.tr_args("queue-play", &args).into_owned();
+    response.widget_info(|| {
+        eframe::egui::WidgetInfo::labeled(eframe::egui::accesskit::Role::Button, true, &label)
+    });
+    let by_pointer = ui.input(|input| input.pointer.any_click());
+    if response.double_clicked() || (response.clicked() && !by_pointer) {
+        out.push(QueueAction::Play(at));
     }
 }
 
@@ -336,7 +398,7 @@ mod tests {
         let users: Vec<_> = rows(&view)
             .iter()
             .filter_map(|row| match row {
-                Row::Next { track, user } => Some((track.0, *user)),
+                Row::Next { track, user, .. } => Some((track.0, *user)),
                 _ => None,
             })
             .collect();

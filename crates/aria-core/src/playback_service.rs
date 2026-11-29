@@ -377,6 +377,15 @@ impl PlaybackService {
                 self.queue.clear_user();
                 self.queue_changed();
             }
+            Command::ShuffleQueue => {
+                self.queue.shuffle_user();
+                self.queue_changed();
+            }
+            Command::JumpInQueue(index) => {
+                if let Some(track) = self.queue.jump_to(index) {
+                    self.begin(track, true);
+                }
+            }
             Command::TogglePlay => self.toggle_play(),
             Command::SetSleepTimer(timer) => self.set_sleep(timer),
             Command::Next => self.next(),
@@ -2093,6 +2102,18 @@ mod tests {
 
         rig.send(Command::TogglePlay);
         rig.run_until("the last track again", heard(token));
+    }
+
+    #[test]
+    fn a_track_further_down_the_queue_plays_at_once() {
+        let music = Music::new().tone(300).tone(300).tone(300);
+        let mut rig = Rig::with(&music);
+        rig.play(&[1, 2, 3], 0);
+        rig.send(Command::JumpInQueue(1));
+        assert_eq!(rig.view().current, Some(t(3)));
+        assert!(rig.view().playing);
+        rig.send(Command::JumpInQueue(5));
+        assert_eq!(rig.view().current, Some(t(3)), "past the end: nothing");
     }
 
     // What follows the current track.

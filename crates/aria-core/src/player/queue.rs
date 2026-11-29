@@ -78,7 +78,7 @@ fn derive_seed(seed: u64) -> u64 {
 }
 
 /// Fisher-Yates.
-fn shuffle_in_place(items: &mut [usize], seed: u64) {
+fn shuffle_in_place<T>(items: &mut [T], seed: u64) {
     let mut rng = SplitMix64(seed);
     for i in (1..items.len()).rev() {
         items.swap(i, rng.below(i + 1));
@@ -358,6 +358,36 @@ impl Queue {
     /// Empties the user queue. Context items are view-only and stay.
     pub fn clear_user(&mut self) {
         self.user.clear();
+    }
+
+    /// Puts the user queue in a random order (since 0.5.5).
+    pub fn shuffle_user(&mut self) {
+        self.seed = derive_seed(self.seed);
+        shuffle_in_place(&mut self.user, self.seed);
+    }
+
+    /// Plays the `index`-th upcoming track now, counted as [`Queue::upcoming`] lists them
+    /// (since 0.5.5). A user item leaves the user queue; the others stay. A track from the list
+    /// skips the list's tracks before it, and the user queue still plays first after it.
+    /// Returns the new current track, or `None` (and changes nothing) past the end.
+    pub fn jump_to(&mut self, index: usize) -> Option<TrackId> {
+        if index < self.user.len() {
+            let track = self.user.remove(index);
+            self.push_history();
+            self.current = Some(track);
+            self.current_ctx = None;
+            self.current_gone = false;
+            return Some(track);
+        }
+        let at = self.cursor.checked_add(index - self.user.len())?;
+        let &i = self.order.get(at)?;
+        let track = self.context.get(i).copied()?;
+        self.push_history();
+        self.cursor = at + 1;
+        self.current = Some(track);
+        self.current_ctx = Some(i);
+        self.current_gone = false;
+        Some(track)
     }
 
     pub fn current(&self) -> Option<TrackId> {
@@ -690,6 +720,77 @@ mod tests {
 
     fn ids(n: i64) -> Vec<TrackId> {
         (0..n).map(TrackId).collect()
+    }
+
+    fn upcoming_ids(queue: &Queue) -> Vec<TrackId> {
+        queue
+            .upcoming(100)
+            .into_iter()
+            .map(|next| next.track)
+            .collect()
+    }
+
+    #[test]
+    fn jumping_to_a_user_item_plays_it_and_keeps_the_rest() {
+        let mut q = Queue::new(7);
+        q.play_context(ids(5), 0);
+        q.add_to_queue(TrackId(10));
+        q.add_to_queue(TrackId(11));
+        q.add_to_queue(TrackId(12));
+        assert_eq!(q.jump_to(1), Some(TrackId(11)));
+        assert_eq!(q.current(), Some(TrackId(11)));
+        assert_eq!(
+            upcoming_ids(&q),
+            [10, 12, 1, 2, 3, 4].map(TrackId).to_vec(),
+            "the other user items stay ahead of the list"
+        );
+        // Previous goes back to where the jump came from.
+        assert_eq!(q.previous(0), PreviousAction::Play(TrackId(0)));
+    }
+
+    #[test]
+    fn jumping_into_the_list_skips_the_tracks_before_it() {
+        let mut q = Queue::new(7);
+        q.play_context(ids(6), 0);
+        q.add_to_queue(TrackId(10));
+        // Upcoming: 10, then 1 2 3 4 5; index 3 is track 3.
+        assert_eq!(q.jump_to(3), Some(TrackId(3)));
+        assert_eq!(upcoming_ids(&q), [10, 4, 5].map(TrackId).to_vec());
+        assert_eq!(q.advance_manual(), Some(TrackId(10)));
+        assert_eq!(q.advance_manual(), Some(TrackId(4)));
+    }
+
+    #[test]
+    fn jumping_past_the_end_changes_nothing() {
+        let mut q = Queue::new(7);
+        q.play_context(ids(3), 0);
+        assert_eq!(q.jump_to(2), None);
+        assert_eq!(q.current(), Some(TrackId(0)));
+        assert_eq!(upcoming_ids(&q), [1, 2].map(TrackId).to_vec());
+    }
+
+    #[test]
+    fn shuffling_the_user_queue_keeps_its_tracks() {
+        let mut q = Queue::new(7);
+        q.play_context(ids(2), 0);
+        for id in 10..30 {
+            q.add_to_queue(TrackId(id));
+        }
+        let before: Vec<TrackId> = (10..30).map(TrackId).collect();
+        q.shuffle_user();
+        let mut after = upcoming_ids(&q);
+        after.truncate(20);
+        assert_ne!(
+            after, before,
+            "twenty items keep their order by chance only rarely"
+        );
+        after.sort_by_key(|id| id.0);
+        assert_eq!(after, before);
+        assert_eq!(
+            upcoming_ids(&q)[20..],
+            [TrackId(1)],
+            "the list follows, as it was"
+        );
     }
 
     fn t(n: i64) -> TrackId {

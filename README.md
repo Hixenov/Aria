@@ -18,7 +18,7 @@ Aria never decodes Spotify audio itself: Spotify support means your Spotify libr
 control of your Spotify devices, and playback in Spotify's own Web Playback SDK in a browser
 window Aria opens, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
 
-## Status: version 0.5.4
+## Status: version 0.5.5
 
 Every feature below is checked by automated tests on Windows, macOS and Linux in CI. Many have
 not yet been tried by hand on a real desktop; the checks still to do are in
@@ -28,7 +28,7 @@ What Aria does now:
 
 - **Local library.** Add, remove and rescan music folders. A background scan builds the library (SQLite) and reads tags and embedded artwork; Aria never writes to or deletes your audio files. Folders are watched, so music copied into them shows up by itself (Settings, Library). Local Music has Tracks, Albums and Artists tabs, search, sorting, a Quality column with Lossless and Hi-Res badges, and a "Lossless only" filter.
 - **Playback.** Aria's own audio engine (Symphonia decoding, rubato resampling, CPAL output): gapless transitions, seek, volume and mute, output device choice, recovery when a device disappears, and optional exclusive output on Windows (below). Volume levelling by ReplayGain tags, by track or by album (Settings, Playback). A sleep timer in the player bar: 15 minutes to an hour and a half, or after this track; the music fades out and pauses.
-- **Queue.** Play next, add to queue, remove, drag to reorder, clear; kept between runs and restored paused.
+- **Queue.** Play next, add to queue, remove, drag to reorder, shuffle, clear, and a double click plays any upcoming track at once (since 0.5.5); kept between runs and restored paused.
 - **Favorites, playlists, history.** A heart in every track table and in the player bar, a Liked page, playlists (create, rename, delete, reorder by dragging), playback history and a Home page with "Recently played" and "Recently added".
 - **Opening files.** A double-click, "Open with", `aria.exe <files>` or a drop on the window plays the files; a file outside the library plays without being added, for the session only. With Aria already open, the open window plays them. Folders dropped or opened are added to the library.
 - **Soundboard.** Up to 100 sounds with their own volume and global hotkeys, played on your device, on a second device, or both (below).
@@ -158,7 +158,7 @@ cargo build --release --locked -p aria-app
 ISCC.exe /DAppVersion=<version> packaging\windows\aria.iss
 ```
 
-It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.5.4). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.5.5). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
 
 The macOS and Linux files of a release are built by `.github/workflows/release.yml` when the release is published.
 
