@@ -12,7 +12,8 @@ Checked with automated tests only (the filters are measured on test tones, and t
 ### Added
 
 - **An equalizer** (Settings, a new Equalizer card, off by default) for Aria's own playback: ten bands from 31 Hz to 16 kHz and a preamp, each from −12 to +12 dB, with presets (Flat, Bass boost, Treble boost, Vocal, Rock, Pop, Jazz, Classical, Electronic) and Reset. A change is heard within one audio buffer, without a click.
-  - Each preset lowers the preamp by about its largest boost, so it doesn't clip.
+  - Each preset lowers the preamp by its largest boost and 1.5 dB more, so it rarely clips.
+  - A change glides in over 10 ms; after a seek the filters start fresh, so nothing rings over from before it.
   - Off, or with every slider at 0 dB, the music passes untouched, bit for bit; the "bit-perfect" path in exclusive mode stays so.
   - Only the music: the soundboard, the microphone and the copy of the music sent to a call are not equalized.
 

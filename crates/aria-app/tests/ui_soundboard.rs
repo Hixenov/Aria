@@ -122,7 +122,14 @@ fn settings_page(settings: Settings) -> Harness<'static, Page> {
 }
 
 fn click_button(harness: &mut Harness<'_, Page>, label: &str) {
-    harness.get_by_role_and_label(Role::Button, label).click();
+    click_role(harness, Role::Button, label);
+}
+
+/// Scrolls the control into view first: the settings page is taller than the window.
+fn click_role(harness: &mut Harness<'_, Page>, role: Role, label: &str) {
+    harness.get_by_role_and_label(role, label).scroll_to_me();
+    harness.run();
+    harness.get_by_role_and_label(role, label).click();
     harness.run();
 }
 
@@ -454,10 +461,7 @@ fn the_target_note_shows_without_a_second_device() {
 fn the_global_hotkeys_switch_updates_settings() {
     let mut harness = settings_page(Settings::default());
     assert!(Settings::default().global_hotkeys, "on by default");
-    harness
-        .get_by_role_and_label(Role::CheckBox, &en("settings-global-hotkeys"))
-        .click();
-    harness.run();
+    click_role(&mut harness, Role::CheckBox, &en("settings-global-hotkeys"));
     let settings = saved(&harness).unwrap_or_else(|| panic!("no settings update"));
     assert!(!settings.global_hotkeys);
 }

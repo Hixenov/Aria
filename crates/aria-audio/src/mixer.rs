@@ -215,6 +215,10 @@ impl MixInput {
             .saturating_sub(self.consumed)
             .min(self.reader.slots() as u64);
         self.cleared = clear_to;
+        if let Some(eq) = &mut self.eq {
+            // The audio after a seek must not carry the ringing of the audio before it.
+            eq.reset();
+        }
         let Ok(chunk) = self.reader.read_chunk(count as usize) else {
             return 0;
         };
@@ -430,14 +434,16 @@ mod tests {
             .add_input_with_eq(SECOND, Some(Arc::clone(&eq)))
             .unwrap();
         let mut sound = control.add_input(SECOND).unwrap();
-        write_constant(&mut music, 0.25, 1_024);
-        write_constant(&mut sound, 0.125, 1_024);
+        write_constant(&mut music, 0.25, SECOND / 2);
+        write_constant(&mut sound, 0.125, SECOND / 2);
         assert_eq!(render(&mut mixer, 128)[127], 0.375, "flat: untouched");
         eq.set(EqParams {
             on: true,
             bands_db: [0.0; crate::eq::BANDS],
             preamp_db: -20.0 * 2f32.log10(),
         });
+        // The change glides in over about 10 ms.
+        render(&mut mixer, SECOND / 50);
         for sample in render(&mut mixer, 128) {
             // The music halved, the sound as it was.
             assert_close(sample, 0.125 + 0.125);

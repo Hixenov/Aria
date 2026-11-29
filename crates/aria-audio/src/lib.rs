@@ -14,6 +14,7 @@ mod mp4;
 pub mod output;
 pub mod resample;
 pub mod sample_format;
+pub mod scope;
 mod share;
 mod sounds;
 mod system_output;

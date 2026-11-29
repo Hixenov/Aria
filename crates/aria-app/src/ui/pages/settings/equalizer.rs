@@ -16,6 +16,10 @@ use crate::ui::theme::{Palette, visuals::SPACE};
 pub const BAND_LABELS: [&str; EQ_BANDS] = [
     "31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k",
 ];
+/// The bands' names for assistive technology.
+const BAND_NAMES: [&str; EQ_BANDS] = [
+    "31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz",
+];
 /// How tall the sliders are.
 const SLIDER_HEIGHT: f32 = 120.0;
 /// How wide each band's column is.
@@ -28,8 +32,8 @@ pub struct Preset {
     pub preamp: f32,
 }
 
-/// The presets, in the order the menu lists them. Each lowers the preamp by about its largest
-/// boost, so it doesn't clip.
+/// The presets, in the order the menu lists them. Each lowers the preamp by its largest boost
+/// and 1.5 dB more, since neighbouring bands add up, so it rarely clips.
 pub const PRESETS: [Preset; 9] = [
     Preset {
         key: "eq-preset-flat",
@@ -39,42 +43,42 @@ pub const PRESETS: [Preset; 9] = [
     Preset {
         key: "eq-preset-bass",
         bands: [6.0, 5.0, 4.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        preamp: -6.0,
+        preamp: -7.5,
     },
     Preset {
         key: "eq-preset-treble",
         bands: [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 4.0, 5.0, 6.0],
-        preamp: -6.0,
+        preamp: -7.5,
     },
     Preset {
         key: "eq-preset-vocal",
         bands: [-2.0, -2.0, -1.0, 0.0, 2.0, 4.0, 4.0, 2.0, 0.0, -1.0],
-        preamp: -4.0,
+        preamp: -5.5,
     },
     Preset {
         key: "eq-preset-rock",
         bands: [5.0, 4.0, 2.0, -1.0, -2.0, -1.0, 2.0, 3.0, 4.0, 5.0],
-        preamp: -5.0,
+        preamp: -6.5,
     },
     Preset {
         key: "eq-preset-pop",
         bands: [-1.0, 1.0, 3.0, 4.0, 3.0, 1.0, -1.0, -1.0, 1.0, 2.0],
-        preamp: -4.0,
+        preamp: -5.5,
     },
     Preset {
         key: "eq-preset-jazz",
         bands: [3.0, 2.0, 1.0, 2.0, -1.0, -1.0, 0.0, 1.0, 2.0, 3.0],
-        preamp: -3.0,
+        preamp: -4.5,
     },
     Preset {
         key: "eq-preset-classical",
         bands: [4.0, 3.0, 2.0, 1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0],
-        preamp: -4.0,
+        preamp: -5.5,
     },
     Preset {
         key: "eq-preset-electronic",
         bands: [5.0, 4.0, 1.0, 0.0, -2.0, 1.0, 0.0, 1.0, 4.0, 5.0],
-        preamp: -5.0,
+        preamp: -6.5,
     },
 ];
 
@@ -97,17 +101,21 @@ pub(super) fn show(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
         });
         caption(ui, p, &hint, TextStyle::Small);
         divider(ui);
-        let preset = tr.tr("settings-equalizer-preset");
-        row(ui, p, &preset, |ui| {
-            preset_combo(ui, tr, &preset, &mut s.equalizer)
-        });
-        divider(ui);
-        ui.add_enabled_ui(s.equalizer.on, |ui| sliders(ui, tr, p, &mut s.equalizer));
-        buttons_row(ui, |ui| {
-            if ui.button(tr.tr("settings-equalizer-reset")).clicked() {
-                s.equalizer.bands = [0.0; EQ_BANDS];
-                s.equalizer.preamp = 0.0;
-            }
+        // The rest only matters while it is on.
+        let on = s.equalizer.on;
+        ui.add_enabled_ui(on, |ui| {
+            let preset = tr.tr("settings-equalizer-preset");
+            row(ui, p, &preset, |ui| {
+                preset_combo(ui, tr, &preset, &mut s.equalizer)
+            });
+            divider(ui);
+            sliders(ui, tr, p, &mut s.equalizer);
+            buttons_row(ui, |ui| {
+                if ui.button(tr.tr("settings-equalizer-reset")).clicked() {
+                    s.equalizer.bands = [0.0; EQ_BANDS];
+                    s.equalizer.preamp = 0.0;
+                }
+            });
         });
     });
 }
@@ -143,9 +151,9 @@ fn sliders(ui: &mut Ui, tr: &Localizer, p: &Palette, eq: &mut EqualizerSettings)
                 let preamp = tr.tr("settings-equalizer-preamp");
                 column(ui, p, &preamp, &preamp, &mut eq.preamp);
                 ui.add_space(SPACE[2]);
-                for (band, label) in eq.bands.iter_mut().zip(BAND_LABELS) {
-                    let name = format!("{label} Hz");
-                    column(ui, p, label, &name, band);
+                let bands = eq.bands.iter_mut().zip(BAND_LABELS).zip(BAND_NAMES);
+                for ((band, label), name) in bands {
+                    column(ui, p, label, name, band);
                 }
             });
         });
@@ -181,7 +189,12 @@ mod tests {
     fn every_preset_has_headroom_for_its_boosts() {
         for preset in &PRESETS {
             let boost = preset.bands.iter().fold(0.0_f32, |most, db| most.max(*db));
-            assert!(preset.preamp <= -boost + 1.0, "{} would clip", preset.key);
+            // Flat boosts nothing and needs no headroom.
+            assert!(
+                boost == 0.0 || preset.preamp <= -boost - 1.0,
+                "{} would clip",
+                preset.key
+            );
             assert!(preset.bands.iter().all(|db| db.abs() <= EQ_MAX_DB));
         }
     }
