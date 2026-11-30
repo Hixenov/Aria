@@ -146,28 +146,69 @@ fn parse_viscolor(text: &str) -> Vec<Rgb> {
 /// most colourful of the skin's colours that stands out from the background.
 pub fn scheme(skin: &SkinColours, name: String) -> UserScheme {
     let colour = |c: Rgb| Color32::from_rgb(c.r, c.g, c.b);
-    let bg = colour(skin.normal_bg);
+    let mut bg = colour(skin.normal_bg);
     let (current, normal) = (colour(skin.current), colour(skin.normal));
+    let candidates: Vec<Color32> = [skin.selected_bg, skin.normal, skin.current]
+        .into_iter()
+        .chain(skin.vis.iter().copied())
+        .map(colour)
+        .collect();
+    let mut colours = build(bg, current, normal, &candidates);
+    // A background in the middle reads badly with any text: it moves away from the text, a
+    // little at a time, until everything reads well.
+    for _ in 0..40 {
+        if crate::ui::theme::Palette::from_custom(&colours).readable() {
+            break;
+        }
+        bg = mix(bg, opposite(extreme(bg)), 0.1);
+        colours = build(bg, current, normal, &candidates);
+    }
+    UserScheme {
+        name,
+        dark: Some(colours),
+        light: Some(colours),
+    }
+}
+
+/// White or black, whichever reads better on `bg`.
+fn extreme(bg: Color32) -> Color32 {
+    if contrast_ratio(Color32::WHITE, bg) >= contrast_ratio(Color32::BLACK, bg) {
+        Color32::WHITE
+    } else {
+        Color32::BLACK
+    }
+}
+
+fn opposite(c: Color32) -> Color32 {
+    if c == Color32::WHITE {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
+/// Every colour of the scheme on `bg`, from the skin's two text colours and its other colours.
+fn build(bg: Color32, current: Color32, normal: Color32, candidates: &[Color32]) -> CustomColours {
     let (mut text, mut muted) = if contrast_ratio(current, bg) >= contrast_ratio(normal, bg) {
         (current, normal)
     } else {
         (normal, current)
     };
-    if contrast_ratio(text, bg) < 4.5 {
-        text = if contrast_ratio(Color32::WHITE, bg) >= contrast_ratio(Color32::BLACK, bg) {
-            Color32::WHITE
-        } else {
-            Color32::BLACK
-        };
+    // The text reads on the background and on the panels, which lean toward the text.
+    if contrast_ratio(text, bg) < 4.5 || contrast_ratio(text, mix(bg, text, 0.06)) < 4.5 {
+        text = extreme(bg);
     }
     if contrast_ratio(muted, bg) < 3.0 || muted == text {
-        muted = mix(text, bg, 0.3);
+        let mut toward_bg = 0.3;
+        muted = mix(text, bg, toward_bg);
+        while contrast_ratio(muted, bg) < 3.0 && toward_bg > 0.0 {
+            toward_bg -= 0.05;
+            muted = mix(text, bg, toward_bg.max(0.0));
+        }
     }
-    let candidates = [skin.selected_bg, skin.normal, skin.current]
-        .into_iter()
-        .chain(skin.vis.iter().copied())
-        .map(colour);
     let accent = candidates
+        .iter()
+        .copied()
         .filter(|c| contrast_ratio(*c, bg) >= 3.0)
         .max_by(|a, b| saturation(*a).total_cmp(&saturation(*b)))
         .unwrap_or(muted);
@@ -182,7 +223,7 @@ pub fn scheme(skin: &SkinColours, name: String) -> UserScheme {
         g: c.g(),
         b: c.b(),
     };
-    let colours = CustomColours {
+    CustomColours {
         bg: rgb(bg),
         surface: rgb(mix(bg, text, 0.06)),
         raised: rgb(mix(bg, text, 0.12)),
@@ -191,11 +232,6 @@ pub fn scheme(skin: &SkinColours, name: String) -> UserScheme {
         muted: rgb(muted),
         accent: rgb(accent),
         danger: rgb(danger),
-    };
-    UserScheme {
-        name,
-        dark: Some(colours),
-        light: Some(colours),
     }
 }
 
@@ -236,7 +272,8 @@ impl Entry {
         let data = bytes.get(start..end)?;
         let mut out = Vec::new();
         match self.method {
-            0 => out.extend_from_slice(data),
+            // The directory's size may lie: the stored body itself is held to the limit.
+            0 if data.len() as u64 <= ENTRY_MAX => out.extend_from_slice(data),
             8 => {
                 flate2::read::DeflateDecoder::new(data)
                     .take(ENTRY_MAX)
@@ -255,12 +292,12 @@ impl Entry {
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
-    let b = bytes.get(at..at + 2)?;
+    let b = bytes.get(at..at.checked_add(2)?)?;
     Some(u16::from_le_bytes([b[0], b[1]]))
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    let b = bytes.get(at..at + 4)?;
+    let b = bytes.get(at..at.checked_add(4)?)?;
     Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
@@ -273,7 +310,8 @@ fn entries(bytes: &[u8]) -> Result<Vec<Entry>, SkinError> {
         .find(|at| u32_at(bytes, *at) == Some(0x0605_4b50))
         .ok_or(SkinError::NotAZip)?;
     let count = u16_at(bytes, end + 10).ok_or(SkinError::NotAZip)?;
-    let mut at = u32_at(bytes, end + 16).ok_or(SkinError::NotAZip)? as usize;
+    let mut at = usize::try_from(u32_at(bytes, end + 16).ok_or(SkinError::NotAZip)?)
+        .map_err(|_| SkinError::NotAZip)?;
     let mut entries = Vec::new();
     for _ in 0..count {
         let entry = (|| {
@@ -286,8 +324,9 @@ fn entries(bytes: &[u8]) -> Result<Vec<Entry>, SkinError> {
             let name_len = usize::from(u16_at(bytes, at + 28)?);
             let extra = usize::from(u16_at(bytes, at + 30)?);
             let comment = usize::from(u16_at(bytes, at + 32)?);
-            let local = u32_at(bytes, at + 42)? as usize;
-            let name = bytes.get(at + 46..at + 46 + name_len)?;
+            let local = usize::try_from(u32_at(bytes, at + 42)?).ok()?;
+            let name_at = at.checked_add(46)?;
+            let name = bytes.get(name_at..name_at.checked_add(name_len)?)?;
             let entry = Entry {
                 name: String::from_utf8_lossy(name).into_owned(),
                 method,
@@ -295,7 +334,10 @@ fn entries(bytes: &[u8]) -> Result<Vec<Entry>, SkinError> {
                 size,
                 local,
             };
-            at += 46 + name_len + extra + comment;
+            at = name_at
+                .checked_add(name_len)?
+                .checked_add(extra)?
+                .checked_add(comment)?;
             Some(entry)
         })()
         .ok_or(SkinError::NotAZip)?;
@@ -426,6 +468,42 @@ mod tests {
         assert_eq!(colours.text, rgb(255, 255, 255));
         assert_eq!(colours.accent, rgb(0, 255, 0), "green, not the dark blue");
         assert!(Palette::from_custom(&colours).readable());
+    }
+
+    #[test]
+    fn every_grey_skin_reads_well() {
+        for bg in (0..=255).step_by(5) {
+            for text in [0x76, 0x80, bg as u8, 255 - bg as u8] {
+                let skin = SkinColours {
+                    normal: rgb(text, text, text),
+                    current: rgb(text, text, text),
+                    normal_bg: rgb(bg as u8, bg as u8, bg as u8),
+                    selected_bg: rgb(bg as u8, bg as u8, bg as u8),
+                    vis: Vec::new(),
+                };
+                let colours = scheme(&skin, String::new()).dark.unwrap();
+                assert!(
+                    Palette::from_custom(&colours).readable(),
+                    "bg {bg}, text {text}: {colours:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_stored_entry_larger_than_its_limit_is_not_read() {
+        let big = format!(
+            "[Text]\nNormal=#00FF00\nNormalBG=#000000\n{}",
+            " ".repeat(300_000)
+        );
+        let mut bytes = zip(&[("pledit.txt", &big, false)]);
+        // The central directory says it is empty; the stored body is larger than the limit.
+        let central = bytes
+            .windows(4)
+            .position(|w| w == 0x0201_4b50u32.to_le_bytes())
+            .unwrap();
+        bytes[central + 24..central + 28].fill(0);
+        assert_eq!(read_bytes(&bytes), Err(SkinError::NoColours));
     }
 
     #[test]

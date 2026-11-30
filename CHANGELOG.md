@@ -12,12 +12,12 @@ Checked with automated tests only: no real skin has been imported by hand yet. S
 ### Added
 
 - **Colours from a Winamp skin** (Settings, Appearance, "Colour scheme", "Import a Winamp skin…"). Choose a classic skin (`.wsz`, or the same zipped as `.zip`) and Aria makes a colour scheme of your own from its playlist colours (`pledit.txt`) and its visualizer colours (`viscolor.txt`), named after the file, and switches to it. Edit it as any of your own schemes.
-  - The text is made readable on the skin's background whatever the skin chose; the accent is the most colourful of the skin's colours that stands out from the background. The same colours serve the dark and the light theme.
+  - The text is made readable whatever the skin chose: Aria picks white or black text if the skin's would read badly, and moves a mid-grey background toward black or white until everything reads well. The accent is the most colourful of the skin's colours that stands out from the background. The same colours serve the dark and the light theme.
   - Only those two text files are read; the skin's pictures are not used, and nothing from the file is kept but the colours.
 
 ### Fixed
 
-- **Spotify's "wait" is respected everywhere.** When Spotify asks Aria to wait (it limits how often an app may ask), Aria now sends it nothing at all until the wait is over: no searches, no controls, no library, no device lists, no token for Aria's player window and no sign-in. Before, only the "what is playing" check waited, so the rest kept asking, hundreds of times. A long wait is kept on disk and outlasts a restart, connecting says how long is left in hours and minutes instead of opening a sign-in that would fail, and the stored sign-in is kept for when the wait is over.
+- **Spotify's "wait" is respected everywhere.** When Spotify asks Aria to wait (it limits how often an app may ask), Aria now sends it nothing at all until the wait is over: no searches, no controls, no library, no device lists, no token for Aria's player window and no sign-in. Before, only the "what is playing" check waited, so the rest kept asking, hundreds of times. A long wait is kept on disk and outlasts a restart, connecting says how long is left in hours and minutes instead of opening a sign-in that would fail, and the stored sign-in is kept for when the wait is over. Signing out does not end the wait, and a kept wait longer than any Spotify asks for (a clock that was ahead, a broken file) is dropped.
 
 ### Changed
 

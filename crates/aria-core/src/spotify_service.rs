@@ -554,6 +554,9 @@ impl Service {
             // Signing in now would only fail at its end.
             let account = self.signed_out();
             self.set_account(account);
+            // Asked for by the user: said every time, with what is left now.
+            self.noticed.remove("spotify-rate-limited-long");
+            self.noticed.remove("spotify-rate-limited");
             self.say_wait(left);
             return;
         }
@@ -664,7 +667,7 @@ impl Service {
         self.signed_in.store(false, Ordering::SeqCst);
         self.search = None;
         self.next_poll = None;
-        self.paused_until = None;
+        // Spotify's wait is not the account's: signing in again would only be refused.
         self.last = None;
         self.devices.clear();
         self.player.close();
@@ -1300,7 +1303,12 @@ impl Service {
 
     fn poll(&mut self) {
         self.next_poll = self.interval().map(|i| Instant::now() + i);
-        self.paused_until = None;
+        if self.paused_until.take().is_some()
+            && let Some(file) = &self.deps.wait_file
+        {
+            // The wait is over: a restart need not wait for it.
+            let _ = std::fs::remove_file(file);
+        }
         if self.client.is_none() {
             if let Some(token) = self.restore.clone() {
                 self.restore_session(&token);
@@ -1381,7 +1389,9 @@ impl Service {
             }
             SpotifyError::RateLimited { retry_after }
             | SpotifyError::QuotaExceeded { retry_after } => {
-                self.paused_until = Some(Instant::now() + retry_after);
+                // Never longer than any wait Spotify really asks for, whatever the header says.
+                let retry_after = retry_after.min(MOST_WAIT);
+                self.paused_until = Instant::now().checked_add(retry_after);
                 if retry_after > KEEP_WAIT
                     && let Some(file) = &self.deps.wait_file
                 {
@@ -1437,10 +1447,24 @@ fn unix_now() -> Option<u64> {
 }
 
 /// The end of a wait kept in `file`, if it is not over.
+/// A wait that is over, longer than any Spotify asks for (a clock that was ahead, a broken file),
+/// or unreadable is dropped with its file.
 fn read_wait(file: &std::path::Path) -> Option<Instant> {
-    let until: u64 = std::fs::read_to_string(file).ok()?.trim().parse().ok()?;
-    let left = until.checked_sub(unix_now()?).filter(|left| *left > 0)?;
-    Some(Instant::now() + Duration::from_secs(left).min(MOST_WAIT))
+    let text = std::fs::read_to_string(file).ok()?;
+    let left = text
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .zip(unix_now())
+        .and_then(|(until, now)| until.checked_sub(now))
+        .filter(|left| *left > 0)
+        .map(Duration::from_secs)
+        .filter(|left| *left <= MOST_WAIT);
+    let until = left.and_then(|left| Instant::now().checked_add(left));
+    if until.is_none() {
+        let _ = std::fs::remove_file(file);
+    }
+    until
 }
 
 /// Keeps in `file` that Spotify asked to wait `left` from now.
@@ -2240,6 +2264,83 @@ mod tests {
         h.during(Duration::from_millis(300));
         assert!(!opened.load(Ordering::SeqCst), "no sign-in that would fail");
         assert_eq!(h.fake.requests().len(), 0);
+    }
+
+    #[test]
+    fn signing_out_keeps_the_wait_and_connect_says_so_each_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("spotify-wait");
+        let in_an_hour = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 3_600;
+        std::fs::write(&file, in_an_hour.to_string()).unwrap();
+        let opened = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&opened);
+        let browser: Browser = Box::new(move |_| {
+            seen.store(true, Ordering::SeqCst);
+            Ok(())
+        });
+        let mut h = Harness::start_full(
+            FakeSpotify::start(),
+            MemoryStore::default(),
+            browser,
+            0,
+            PlayerDeps::unavailable(),
+            Some(file),
+        );
+        let sign_in = || SpotifyRequest::SignIn {
+            done_page: String::new(),
+            failed_page: String::new(),
+        };
+        h.send(sign_in());
+        h.expect(|e| is_notice(e, "spotify-rate-limited-long"));
+        h.send(SpotifyRequest::SignOut);
+        h.send(sign_in());
+        h.expect(|e| is_notice(e, "spotify-rate-limited-long"));
+        h.during(Duration::from_millis(300));
+        assert!(
+            !opened.load(Ordering::SeqCst),
+            "the wait outlasts a sign-out"
+        );
+        assert_eq!(h.fake.requests().len(), 0);
+    }
+
+    #[test]
+    fn a_kept_wait_longer_than_any_spotify_asks_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("spotify-wait");
+        let now = unix_now().unwrap();
+        std::fs::write(&file, (now + 3_600).to_string()).unwrap();
+        assert!(read_wait(&file).is_some(), "an hour is kept");
+        // A clock that was years ahead when it was written, or a broken file.
+        std::fs::write(&file, (now + 365 * 24 * 3_600).to_string()).unwrap();
+        assert!(read_wait(&file).is_none());
+        assert!(!file.exists(), "and its file goes");
+        std::fs::write(&file, "not a number").unwrap();
+        assert!(read_wait(&file).is_none());
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn an_absurd_wait_is_kept_to_the_longest() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = signed_in_keeping(&dir.path().join("spotify-wait"));
+        h.fake.reply(
+            "GET",
+            "/v1/me/player",
+            Reply::fixture(429, "error-quota").header("Retry-After", "18446744073709551615"),
+        );
+        h.send(SpotifyRequest::Cadence(Cadence::Fast));
+        let event = h.expect(|e| is_notice(e, "spotify-rate-limited-long"));
+        let SpotifyEvent::Notice(notice) = event else {
+            unreachable!()
+        };
+        assert_eq!(
+            notice.args,
+            vec![("hours", "48".to_owned()), ("minutes", "0".to_owned())]
+        );
     }
 
     #[test]
