@@ -114,6 +114,9 @@ impl Scheme {
     }
 }
 
+/// The longest crossfade, in seconds.
+pub const CROSSFADE_MAX_SECS: u32 = 12;
+
 /// The most schemes of their own a user may keep, and the longest name one may have.
 pub const USER_SCHEMES_MAX: usize = 20;
 pub const USER_SCHEME_NAME_MAX: usize = 40;
@@ -780,6 +783,10 @@ pub struct Settings {
     /// Whether tracks join without a gap.
     #[serde(deserialize_with = "lenient_gapless")]
     pub gapless: bool,
+    /// How many seconds each track fades into the next, 0 (off) to [`CROSSFADE_MAX_SECS`]
+    /// (since 0.5.8).
+    #[serde(deserialize_with = "lenient_or_default")]
+    pub crossfade_secs: u32,
     /// Whether plays are recorded. Plays already stored stay when it is switched off.
     #[serde(deserialize_with = "lenient_history_enabled")]
     pub history_enabled: bool,
@@ -935,6 +942,7 @@ impl Default for Settings {
             background_full_screen: false,
             user_vinyls: Vec::new(),
             user_vinyl: 0,
+            crossfade_secs: 0,
         }
     }
 }
@@ -961,6 +969,7 @@ impl Settings {
             self.vinyl_rpm.clamp(VINYL_RPM_MIN, VINYL_RPM_MAX)
         };
         self.mini_player = self.mini_player.sanitized();
+        self.crossfade_secs = self.crossfade_secs.min(CROSSFADE_MAX_SECS);
         self.equalizer = self.equalizer.sanitized();
         self.user_schemes.truncate(USER_SCHEMES_MAX);
         for scheme in &mut self.user_schemes {
@@ -1206,6 +1215,18 @@ mod tests {
         assert_eq!(s.user_vinyls[1].name, "");
         assert_eq!(s.user_vinyls[1].style, VinylStyle::Marble);
         assert_eq!(s.user_vinyls[1].colours, default_vinyl_colours());
+    }
+
+    #[test]
+    fn the_crossfade_is_off_by_default_and_kept_in_range() {
+        assert_eq!(Settings::default().crossfade_secs, 0);
+        let read = |text: &str| toml::from_str::<Settings>(text).unwrap().sanitized();
+        assert_eq!(read("crossfade_secs = 5").crossfade_secs, 5);
+        assert_eq!(
+            read("crossfade_secs = 60").crossfade_secs,
+            CROSSFADE_MAX_SECS
+        );
+        assert_eq!(read("crossfade_secs = \"long\"").crossfade_secs, 0);
     }
 
     #[test]

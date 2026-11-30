@@ -5,6 +5,20 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-11-30 (crossfade)
+
+Checked with automated tests only: nobody has listened to it yet. See `docs/testing/0.5.8-manual-check.md`.
+
+### Added
+
+- **Crossfade** (Settings, Playback, "Crossfade": off, or 1 to 12 seconds; off by default). Each track fades out under the next one, which fades in, with equal power, so the level stays about even through the change. The player shows the next track from where the fade begins. For your own music only: Spotify plays as Spotify does.
+  - It fades only when both tracks say how long they are, the track before lasts at least three fades and the next at least two; otherwise they join as before (gapless, or not). In exclusive mode, a next track at another sample rate joins as before too.
+  - Skipping, or playing another track, cuts straight to it, as before. A seek during the fade drops the rest of the track before.
+
+### Changed
+
+- Version 0.5.8. A new setting, `crossfade_secs` (0, off, by default), and a new engine command, `SetCrossfade`.
+
 ## [0.5.7] - 2026-11-30 (customization)
 
 Asked for by the user. Checked with automated tests only: nobody has looked at any of it on a real screen yet. See `docs/testing/0.5.7-manual-check.md`.

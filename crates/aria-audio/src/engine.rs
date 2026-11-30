@@ -79,6 +79,11 @@ pub enum EngineCommand {
     FadeOut(Duration),
     SetDevice(Option<DeviceId>),
     SetGapless(bool),
+    /// Fade each track out under the next over this long (since 0.5.8); zero joins them as
+    /// before. A fade needs both tracks' lengths, the track before three fades long or more and
+    /// the next two, and the next track on the output as it is; otherwise they join as before.
+    /// The next track starts, for events and the clock, where the fade begins.
+    SetCrossfade(Duration),
     /// Ask for outputs that hold the device alone, at each track's own format. While an output is
     /// exclusive, the music plays at full level whatever the volume, unless it is muted. Tracks of one rate join as before; at a change of rate, or a depth wider than
     /// the output carries, the output is opened again once the track before has been heard out.
@@ -506,6 +511,8 @@ struct Feed {
     resampler: Option<Resampler>,
     /// Frames read from the decoder for the current segment.
     frames_read: u64,
+    /// A crossfade into the next track was looked at and will not happen for this one.
+    no_crossfade: bool,
 }
 
 impl Feed {
@@ -515,6 +522,7 @@ impl Feed {
             gain: track_gain(gain),
             resampler: None,
             frames_read: 0,
+            no_crossfade: false,
         }
     }
 
@@ -546,6 +554,66 @@ impl Feed {
         }
         resampler.process(mixed, out)?;
         Ok(true)
+    }
+}
+
+/// The track before, fading out under the one after it.
+struct Fading {
+    feed: Feed,
+    /// How many output frames the fade lasts, and how many have gone.
+    frames: u64,
+    done: u64,
+    /// The track before's audio in the output's format, not mixed yet.
+    buffer: Vec<f32>,
+    /// The track before has run out; silence stands in for the rest of it.
+    ended: bool,
+}
+
+impl Fading {
+    fn new(feed: Feed, frames: u64) -> Self {
+        Self {
+            feed,
+            frames: frames.max(1),
+            done: 0,
+            buffer: Vec::new(),
+            ended: false,
+        }
+    }
+
+    /// Mixes the track before under `incoming`, the next audio of the track after, with equal
+    /// power: one rises on a quarter sine as the other falls on a quarter cosine. True once the
+    /// fade is over.
+    fn mix(&mut self, format: OutputFormat, scratch: &mut Vec<f32>, incoming: &mut [f32]) -> bool {
+        let channels = usize::from(format.channels.max(1));
+        while self.buffer.len() < incoming.len() && !self.ended {
+            match self.feed.read(format, scratch, &mut self.buffer) {
+                Ok(true) => {}
+                result => {
+                    if let Err(error) = result {
+                        tracing::debug!(%error, "the track fading out broke off");
+                    }
+                    if let Some(resampler) = &mut self.feed.resampler
+                        && let Err(error) = resampler.flush(&mut self.buffer)
+                    {
+                        tracing::debug!(%error, "lost the end of a fading track");
+                    }
+                    self.ended = true;
+                }
+            }
+        }
+        for (i, frame) in incoming.chunks_mut(channels).enumerate() {
+            let t = ((self.done + i as u64) as f32 / self.frames as f32).min(1.0);
+            let angle = t * std::f32::consts::FRAC_PI_2;
+            let (rising, falling) = (angle.sin(), angle.cos());
+            for (c, sample) in frame.iter_mut().enumerate() {
+                let before = self.buffer.get(i * channels + c).copied().unwrap_or(0.0);
+                *sample = *sample * rising + before * falling;
+            }
+        }
+        let used = incoming.len().min(self.buffer.len());
+        self.buffer.drain(..used);
+        self.done += (incoming.len() / channels) as u64;
+        self.done >= self.frames
     }
 }
 
@@ -610,6 +678,10 @@ struct Worker {
     /// A fade out under way: when it began and how long it takes.
     fade: Option<(Instant, Duration)>,
     gapless: bool,
+    /// How long tracks fade into each other; zero for none.
+    crossfade: Duration,
+    /// The track before, while it fades out under the feed.
+    fading: Option<Fading>,
     /// Whether exclusive outputs are asked for.
     exclusive: bool,
     playing: bool,
@@ -702,6 +774,8 @@ impl Worker {
             muted: false,
             fade: None,
             gapless: true,
+            crossfade: Duration::ZERO,
+            fading: None,
             exclusive: false,
             playing: false,
             sink: None,
@@ -892,6 +966,7 @@ impl Worker {
                 self.set_device(device);
             }
             EngineCommand::SetGapless(gapless) => self.gapless = gapless,
+            EngineCommand::SetCrossfade(length) => self.crossfade = length,
             EngineCommand::SetEqualizer(params) => self.eq.set(params),
             EngineCommand::SetExclusive(exclusive) => self.set_exclusive(exclusive),
             EngineCommand::Stop => self.stop(),
@@ -1012,6 +1087,8 @@ impl Worker {
 
     /// Throw away all audio not yet heard, the copy's included.
     fn discard_queued(&mut self) {
+        // The track before's tail goes with the audio it was to be mixed into.
+        self.fading = None;
         self.pending.clear();
         self.pending_from = 0;
         if let Some(sink) = &mut self.sink {
@@ -1433,15 +1510,96 @@ impl Worker {
     }
 
     fn decode(&mut self) {
+        if self.fading.is_none() {
+            self.begin_crossfade();
+        }
         let (Some(feed), Some(format)) = (&mut self.feed, self.sink.as_ref().map(|s| s.format))
         else {
             return;
         };
+        let start = self.pending.len();
         match feed.read(format, &mut self.mixed, &mut self.pending) {
-            Ok(true) => {}
-            Ok(false) => self.end_of_file(),
-            Err(error) => self.feed_failed(&error),
+            Ok(true) => {
+                if let Some(fading) = &mut self.fading
+                    && fading.mix(format, &mut self.mixed, &mut self.pending[start..])
+                {
+                    self.fading = None;
+                }
+            }
+            Ok(false) => {
+                // A next track shorter than its fade: the one before is cut off with it.
+                self.fading = None;
+                self.end_of_file();
+            }
+            Err(error) => {
+                self.fading = None;
+                self.feed_failed(&error);
+            }
         }
+    }
+
+    /// Once the track being decoded is within the crossfade of its end, starts the next one
+    /// under it: the next track's audio begins here, and the rest of this one fades out into it.
+    /// Looked at once per track; when a fade cannot be, the tracks join as without one.
+    fn begin_crossfade(&mut self) {
+        if self.crossfade.is_zero() || self.next.is_none() {
+            return;
+        }
+        let Some(format) = self.format() else {
+            return;
+        };
+        let source_start = self.segments.back().map_or(0, |s| s.source_start_frame);
+        let Some(feed) = &mut self.feed else {
+            return;
+        };
+        if feed.no_crossfade {
+            return;
+        }
+        let rate = feed.decoder.info().sample_rate;
+        let millis = u64::try_from(self.crossfade.as_millis()).unwrap_or(u64::MAX);
+        let fade = scale(millis, rate, 1_000);
+        let Some(total) = feed
+            .decoder
+            .info()
+            .total_frames
+            .filter(|total| *total >= fade.saturating_mul(3))
+        else {
+            feed.no_crossfade = true;
+            return;
+        };
+        let left = total.saturating_sub(source_start + feed.frames_read);
+        if left > fade {
+            return;
+        }
+        // Whatever happens now, this track is not looked at again.
+        feed.no_crossfade = true;
+        let Some(track) = self.next.clone() else {
+            return;
+        };
+        // A track that cannot be opened is reported by the join at the end, as without a fade.
+        let Ok(decoder) = TrackDecoder::open(&track.path) else {
+            return;
+        };
+        let next_rate = decoder.info().sample_rate;
+        let long_enough = decoder
+            .info()
+            .total_frames
+            .is_some_and(|total| total >= scale(millis, next_rate, 1_000).saturating_mul(2));
+        if !long_enough || !self.output_fits(decoder.info()) {
+            return;
+        }
+        self.next = None;
+        let index = self.queued_index();
+        if let Some(segment) = self.segments.back_mut() {
+            segment.end_index = Some(index);
+        }
+        let segment = Segment::new(track.clone(), decoder.info(), index, 0, false);
+        let Some(before) = self.feed.replace(Feed::new(decoder, track.gain)) else {
+            return;
+        };
+        let frames = scale(left, format.sample_rate, rate);
+        self.fading = Some(Fading::new(before, frames));
+        self.segments.push_back(segment);
     }
 
     /// The feed has run out, or there was none. Move straight on to the next track if gapless.
@@ -1518,6 +1676,7 @@ impl Worker {
         let next = Segment::new(track, decoder.info(), join, 0, false);
         feed.decoder = decoder;
         feed.frames_read = 0;
+        feed.no_crossfade = false;
         self.segments.push_back(next);
     }
 

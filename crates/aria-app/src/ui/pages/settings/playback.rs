@@ -12,6 +12,28 @@ use super::{Dialog, PageCtx, buttons_row, caption, divider, group, open_dialog, 
 /// Width of the device combo box, wider than the others since device names are long.
 const DEVICE_COMBO_WIDTH: f32 = 260.0;
 
+/// How long tracks fade into each other: a slider of whole seconds, "Off" at 0.
+fn crossfade(ui: &mut Ui, tr: &Localizer, p: &crate::ui::theme::Palette, s: &mut Settings) {
+    let name = tr.tr("settings-crossfade");
+    let off = tr.tr("settings-crossfade-off");
+    row(ui, p, &name, |ui| {
+        let slider = eframe::egui::Slider::new(
+            &mut s.crossfade_secs,
+            0..=aria_core::settings::CROSSFADE_MAX_SECS,
+        )
+        .step_by(1.0)
+        .custom_formatter(|value, _| {
+            if value < 0.5 {
+                off.to_string()
+            } else {
+                format!("{value:.0} s")
+            }
+        });
+        ui.add(slider).accessible_name(&*name);
+    });
+    caption(ui, p, &tr.tr("settings-crossfade-hint"), TextStyle::Small);
+}
+
 /// The output device, gapless playback and the playback history.
 pub(super) fn show(ui: &mut Ui, ctx: &mut PageCtx<'_>, s: &mut Settings) {
     let tr = ctx.tr;
@@ -31,6 +53,8 @@ pub(super) fn show(ui: &mut Ui, ctx: &mut PageCtx<'_>, s: &mut Settings) {
             let checkbox = Checkbox::without_text(&mut s.gapless);
             ui.add(checkbox).accessible_name(&*gapless);
         });
+        divider(ui);
+        crossfade(ui, tr, &p, s);
         divider(ui);
         let levelling = tr.tr("settings-replay-gain");
         let hint = tr.tr("settings-replay-gain-hint");

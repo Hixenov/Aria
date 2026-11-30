@@ -22,8 +22,8 @@ use aria_audio::{
 use tempfile::TempDir;
 
 use EngineCommand::{
-    FadeOut, Load, Pause, Play, PlaySound, Seek, SetDevice, SetExclusive, SetGapless, SetMuted,
-    SetNext, SetSoundDevice, SetVolume, Stop, StopSounds,
+    FadeOut, Load, Pause, Play, PlaySound, Seek, SetCrossfade, SetDevice, SetExclusive, SetGapless,
+    SetMuted, SetNext, SetSoundDevice, SetVolume, Stop, StopSounds,
 };
 use EngineEvent::{
     DeviceFellBack, ExclusiveUnavailable, NoDevice, Output, SoundDeviceFailed, SoundEnded,
@@ -455,6 +455,151 @@ fn gapless_join_survives_resampling() {
     let inner = &heard[2_000..heard.len() - 2_000];
     let step = largest_step(inner);
     assert!(step < 0.035, "the waveform jumped by {step}");
+}
+
+/// The mean square of a stretch of interleaved audio.
+fn power(samples: &[f32]) -> f32 {
+    samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32
+}
+
+/// A tone of `seconds` and silence of `seconds`, at 44.1 kHz stereo.
+fn tone_then_silence(dir: &Path, seconds: u64) -> (TrackRequest, TrackRequest) {
+    let (tone, silence) = (dir.join("tone.wav"), dir.join("silence.wav"));
+    let frames = seconds * SECOND as u64;
+    write_tone_wav(&tone, 44_100, 2, frames, 440.0)
+        .unwrap_or_else(|error| panic!("could not write a tone: {error}"));
+    write_tone_wav(&silence, 44_100, 2, frames, 0.0)
+        .unwrap_or_else(|error| panic!("could not write a tone: {error}"));
+    let request = |token, path: &PathBuf| TrackRequest {
+        token,
+        path: path.clone(),
+        gain: 1.0,
+    };
+    (request(1, &tone), request(2, &silence))
+}
+
+#[test]
+fn crossfade_fades_the_track_out_under_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tone, silence) = tone_then_silence(dir.path(), 4);
+    let rig = Rig::new(STEREO_44K);
+    rig.send(SetCrossfade(Duration::from_secs(1)));
+
+    rig.send(load(tone));
+    rig.send(SetNext(Some(silence)));
+    let (audio, events) = rig.pull_to_stop(&rig.output(0));
+
+    let four = |token| TrackStarted {
+        token,
+        duration_ms: Some(4_000),
+    };
+    assert_eq!(
+        events,
+        [
+            four(1),
+            TrackEnded { token: 1 },
+            four(2),
+            TrackEnded { token: 2 },
+            Stopped,
+        ]
+    );
+    // The tone plays alone for 3 s, then fades out over the silence's first second.
+    let at = |second: f32| (second * SECOND as f32) as usize * 2;
+    let full = power(&audio[at(2.0)..at(2.5)]);
+    let early = power(&audio[at(3.05)..at(3.25)]);
+    let late = power(&audio[at(3.75)..at(3.95)]);
+    assert!(early < full && late < early, "{full} {early} {late}");
+    // A quarter cosine: about 7 % of the power is left three quarters in.
+    assert!(late < full * 0.12, "nearly gone: {late}");
+    let last = power(&audio[at(3.97)..at(4.0)]);
+    assert!(last < full * 0.01, "gone at the end: {last}");
+    assert_eq!(power(&audio[at(4.05)..at(4.5)]), 0.0, "then only silence");
+    let loudest = audio.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(loudest <= 1.0, "{loudest}");
+}
+
+/// Two tracks of a tone, `seconds` each, at 44.1 kHz stereo.
+fn two_tones(dir: &Path, seconds: u64) -> (TrackRequest, TrackRequest) {
+    let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
+    let frames = seconds * SECOND as u64;
+    write_tone_wav(&a, 44_100, 2, frames, 440.0)
+        .unwrap_or_else(|error| panic!("could not write a tone: {error}"));
+    write_tone_wav(&b, 44_100, 2, frames, 330.0)
+        .unwrap_or_else(|error| panic!("could not write a tone: {error}"));
+    let request = |token, path: &PathBuf| TrackRequest {
+        token,
+        path: path.clone(),
+        gain: 1.0,
+    };
+    (request(1, &a), request(2, &b))
+}
+
+#[test]
+fn crossfaded_tracks_overlap_by_the_fade() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_tones(dir.path(), 4);
+    let rig = Rig::new(STEREO_44K);
+    rig.send(SetCrossfade(Duration::from_secs(1)));
+
+    rig.send(load(a));
+    rig.send(SetNext(Some(b)));
+    let (audio, _) = rig.pull_to_stop(&rig.output(0));
+
+    assert_near(audible_frames(&audio), 7 * SECOND);
+}
+
+#[test]
+fn a_track_too_short_for_the_crossfade_joins_without_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_tones(dir.path(), 4);
+    let rig = Rig::new(STEREO_44K);
+    // Four seconds is less than three fades of two.
+    rig.send(SetCrossfade(Duration::from_secs(2)));
+
+    rig.send(load(a));
+    rig.send(SetNext(Some(b)));
+    let (audio, _) = rig.pull_to_stop(&rig.output(0));
+
+    assert_near(audible_frames(&audio), 8 * SECOND);
+}
+
+#[test]
+fn crossfade_off_joins_without_a_gap_as_before() {
+    let rig = Rig::new(STEREO_44K);
+    rig.send(SetCrossfade(Duration::from_secs(1)));
+    rig.send(SetCrossfade(Duration::ZERO));
+
+    rig.start_pair(
+        track(1, "silence-gap-a.flac"),
+        track(2, "silence-gap-b.flac"),
+    );
+    let audio = rig.output(0).pull(SECOND + 1_000);
+
+    let heard = trimmed(&audio);
+    assert_near(heard.len() / 2, SECOND);
+    assert!(longest_zero_run(heard) <= 2, "a gap at the join");
+}
+
+#[test]
+fn seeking_during_a_crossfade_plays_on_from_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tone, silence) = tone_then_silence(dir.path(), 4);
+    let rig = Rig::new(STEREO_44K);
+    rig.send(SetCrossfade(Duration::from_secs(1)));
+
+    rig.send(load(tone));
+    rig.send(SetNext(Some(silence)));
+    let output = rig.output(0);
+    let (_, events) = rig.pull_until(&output, |event| {
+        matches!(event, TrackStarted { token: 2, .. })
+    });
+    assert!(events.contains(&TrackEnded { token: 1 }), "{events:?}");
+    // Back to the silence's start: the tone's tail is gone with what was queued.
+    rig.send(Seek(0));
+    wait_until("the seek", || rig.read().position_ms < 100);
+    let (audio, _) = rig.pull_to_stop(&output);
+    let after = &audio[(audio.len() / 4).min(SECOND)..];
+    assert_eq!(power(after), 0.0, "no tone after the seek");
 }
 
 #[test]

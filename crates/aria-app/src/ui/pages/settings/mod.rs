@@ -967,6 +967,25 @@ mod tests {
     }
 
     #[test]
+    fn the_crossfade_slider_saves_whole_seconds() {
+        use eframe::egui;
+        let mut harness = page();
+        let name = harness.state().english("settings-crossfade");
+        harness
+            .get_by_role_and_label(Role::Slider, &name)
+            .scroll_to_me();
+        harness.run();
+        harness.get_by_role_and_label(Role::Slider, &name).focus();
+        harness.run();
+        harness.key_press(egui::Key::ArrowRight);
+        harness.run();
+        let Some(PageAction::UpdateSettings(settings)) = harness.state().out.last() else {
+            panic!("expected UpdateSettings, got {:?}", harness.state().out);
+        };
+        assert_eq!(settings.crossfade_secs, 1);
+    }
+
+    #[test]
     fn a_ready_finish_is_chosen_from_the_finish_menu() {
         use aria_core::settings::VinylFinish;
         let mut harness = page();

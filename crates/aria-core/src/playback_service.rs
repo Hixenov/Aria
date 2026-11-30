@@ -258,6 +258,8 @@ pub struct PlaybackService {
     muted: bool,
     device: Option<DeviceId>,
     gapless: bool,
+    /// The crossfade the engine was last told, in seconds.
+    crossfade_secs: u32,
     /// The equalizer as the engine was last told.
     equalizer: crate::settings::EqualizerSettings,
     /// Exclusive mode, as far as this platform has it.
@@ -324,6 +326,7 @@ impl PlaybackService {
             muted: false,
             device: None,
             gapless: true,
+            crossfade_secs: 0,
             equalizer: crate::settings::EqualizerSettings::default(),
             exclusive: false,
             shuffle: false,
@@ -629,6 +632,11 @@ impl PlaybackService {
             self.gapless = settings.gapless;
             self.engine
                 .send(EngineCommand::SetGapless(settings.gapless));
+        }
+        if settings.crossfade_secs != self.crossfade_secs {
+            self.crossfade_secs = settings.crossfade_secs;
+            let length = Duration::from_secs(u64::from(settings.crossfade_secs));
+            self.engine.send(EngineCommand::SetCrossfade(length));
         }
         let exclusive = settings.exclusive_output && EXCLUSIVE_SUPPORTED;
         if exclusive != self.exclusive {
