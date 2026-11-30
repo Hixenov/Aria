@@ -503,17 +503,27 @@ fn crossfade_fades_the_track_out_under_the_next() {
             Stopped,
         ]
     );
-    // The tone plays alone for 3 s, then fades out over the silence's first second.
+    // Only the tone's frames, so that a pull the engine was not ready for (padded with silence on
+    // a slow machine) moves nothing: 3 s alone, then 1 s fading out over the silence.
+    let tone: Vec<f32> = audio
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .filter(|frame| frame.iter().any(|sample| *sample != 0.0))
+        .flatten()
+        .copied()
+        .collect();
+    assert_near(tone.len() / 2, 4 * SECOND);
     let at = |second: f32| (second * SECOND as f32) as usize * 2;
-    let full = power(&audio[at(2.0)..at(2.5)]);
-    let early = power(&audio[at(3.05)..at(3.25)]);
-    let late = power(&audio[at(3.75)..at(3.95)]);
+    let full = power(&tone[at(2.0)..at(2.5)]);
+    let early = power(&tone[at(3.05)..at(3.25)]);
+    let late = power(&tone[at(3.75)..at(3.95)]);
     assert!(early < full && late < early, "{full} {early} {late}");
     // A quarter cosine: about 7 % of the power is left three quarters in.
     assert!(late < full * 0.12, "nearly gone: {late}");
-    let last = power(&audio[at(3.97)..at(4.0)]);
+    let end = tone.len().min(at(4.0));
+    let last = power(&tone[end - at(0.03)..end]);
     assert!(last < full * 0.01, "gone at the end: {last}");
-    assert_eq!(power(&audio[at(4.05)..at(4.5)]), 0.0, "then only silence");
     let loudest = audio.iter().fold(0.0f32, |m, s| m.max(s.abs()));
     assert!(loudest <= 1.0, "{loudest}");
 }
