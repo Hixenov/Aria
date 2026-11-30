@@ -505,6 +505,7 @@ spotify-browser-failed = Aria couldn't open your browser for the Spotify sign-in
 spotify-offline = Aria can't reach Spotify. Check your connection.
 # $seconds (Number) - how long Spotify asked Aria to wait
 spotify-rate-limited = Spotify asked Aria to wait { $seconds } s before asking again.
+spotify-rate-limited-long = Spotify asked Aria to wait about { $hours } h { $minutes } min before asking again. Until then Aria sends Spotify nothing; connecting works again after that.
 spotify-premium-required = Playing on Spotify devices needs Spotify Premium.
 spotify-no-device = No Spotify device is active. Open Spotify on a device first.
 spotify-not-allow-listed = This Spotify account isn't on Aria's allow-list yet. Ask the app's owner to add it in the Spotify developer dashboard.

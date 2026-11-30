@@ -636,6 +636,7 @@ mod tests {
         "spotify-browser-failed",
         "spotify-offline",
         "spotify-rate-limited",
+        "spotify-rate-limited-long",
         "spotify-premium-required",
         "spotify-no-device",
         "spotify-not-allow-listed",
@@ -855,6 +856,7 @@ mod tests {
         args.set("version", "777");
         args.set("percent", "777");
         args.set("reason", "777");
+        args.set("hours", 777);
         args.set("number", 777);
         let en = Localizer::new(Language::En).unwrap();
         // Guard against a vacuous pass: English must use the placeable.

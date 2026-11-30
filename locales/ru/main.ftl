@@ -516,6 +516,7 @@ spotify-browser-failed = Aria не смогла открыть браузер д
 spotify-offline = Aria не может связаться со Spotify. Проверьте подключение.
 # $seconds (Number) - how long Spotify asked Aria to wait
 spotify-rate-limited = Spotify попросил Aria подождать { $seconds } с, прежде чем снова обращаться.
+spotify-rate-limited-long = Spotify попросил Aria подождать примерно { $hours } ч { $minutes } мин. До тех пор Aria ничего не отправляет в Spotify; потом подключение снова заработает.
 spotify-premium-required = Для воспроизведения на устройствах Spotify нужен Spotify Premium.
 spotify-no-device = Нет активного устройства Spotify. Сначала откройте Spotify на каком-нибудь устройстве.
 spotify-not-allow-listed = Этого аккаунта Spotify ещё нет в списке доступа Aria. Попросите владельца приложения добавить его в панели разработчика Spotify.

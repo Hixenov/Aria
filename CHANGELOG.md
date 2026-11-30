@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Spotify's "wait" is respected everywhere.** When Spotify asks Aria to wait (it limits how often an app may ask), Aria now sends it nothing at all until the wait is over: no searches, no controls, no library, no device lists, no token for Aria's player window and no sign-in. Before, only the "what is playing" check waited, so the rest kept asking, hundreds of times. A long wait is kept on disk and outlasts a restart, connecting says how long is left in hours and minutes instead of opening a sign-in that would fail, and the stored sign-in is kept for when the wait is over.
+
+### Changed
+
+- Aria asks Spotify what is playing every 5 seconds while the bar shows Spotify (was 2) and every 30 seconds otherwise (was 15), to stay well inside Spotify's limits. The bar's clock runs on between answers.
+
 ## [0.5.8] - 2026-11-30 (crossfade)
 
 Checked with automated tests only: nobody has listened to it yet. See `docs/testing/0.5.8-manual-check.md`.

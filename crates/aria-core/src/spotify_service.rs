@@ -47,6 +47,12 @@ const DRIFT_MS: u64 = 1500;
 const IDLE: Duration = Duration::from_secs(3600);
 /// The page's token is refreshed first when it would expire within this.
 const PAGE_TOKEN_MARGIN: Duration = Duration::from_secs(60);
+/// A wait Spotify asks for that is longer than this is kept on disk, to outlast a restart.
+const KEEP_WAIT: Duration = Duration::from_secs(60);
+/// The longest wait read back from disk, against a clock that jumped.
+const MOST_WAIT: Duration = Duration::from_secs(2 * 24 * 3600);
+/// Longer waits are told in hours and minutes.
+const WAIT_IN_SECONDS: Duration = Duration::from_secs(120);
 
 /// Opens a URL in the user's browser.
 pub type OpenBrowser = Box<dyn Fn(&str) -> io::Result<()> + Send>;
@@ -64,12 +70,16 @@ pub struct SpotifyDeps {
     pub after_command: Duration,
     /// Aria's own player window.
     pub player: PlayerDeps,
+    /// Where a long wait Spotify asked for is kept (the time it ends), so that a restart does
+    /// not ask again before then; `None` keeps it in memory only.
+    pub wait_file: Option<PathBuf>,
 }
 
 impl SpotifyDeps {
     /// Spotify itself, the system keyring and the default browser. Aria's player keeps its
     /// browser profile in `cache_dir/spotify-player`; without a cache folder there is no player.
     pub fn system(cache_dir: Option<PathBuf>) -> SpotifyDeps {
+        let wait_file = cache_dir.as_ref().map(|dir| dir.join("spotify-wait"));
         SpotifyDeps {
             endpoints: Endpoints::spotify(),
             store: system_store(),
@@ -77,10 +87,12 @@ impl SpotifyDeps {
             redirect_port: aria_spotify::REDIRECT_PORT,
             sign_in_timeout: Duration::from_secs(5 * 60),
             search_quiet: Duration::from_millis(300),
-            fast: Duration::from_secs(2),
-            slow: Duration::from_secs(15),
+            // Spotify limits how often an app may ask; the bar runs its clock between answers.
+            fast: Duration::from_secs(5),
+            slow: Duration::from_secs(30),
             after_command: Duration::from_millis(400),
             player: PlayerDeps::system(cache_dir.map(|dir| dir.join("spotify-player"))),
+            wait_file,
         }
     }
 }
@@ -288,6 +300,7 @@ impl SpotifyService {
                 .name(COVERS_THREAD.to_owned())
                 .spawn(move || covers(&http, &endpoints, &covers_rx, &decoded_tx, &signed_in))?;
         }
+        let paused_until = deps.wait_file.as_deref().and_then(read_wait);
         let service = Service {
             deps,
             http,
@@ -299,7 +312,7 @@ impl SpotifyService {
             sign_in: None,
             cadence: Cadence::Slow,
             next_poll: None,
-            paused_until: None,
+            paused_until,
             search: None,
             chosen: None,
             devices: Vec::new(),
@@ -467,6 +480,14 @@ impl Service {
     }
 
     fn restore_session(&mut self, token: &Secret) {
+        if let Some(left) = self.waiting() {
+            // Tried again once the wait is over.
+            self.restore = Some(token.clone());
+            let account = self.signed_out();
+            self.set_account(account);
+            self.say_wait(left);
+            return;
+        }
         match refresh(&self.http, &self.deps.endpoints, token) {
             Ok(tokens) => {
                 self.restore = None;
@@ -527,6 +548,13 @@ impl Service {
 
     fn begin_sign_in(&mut self, done_page: String, failed_page: String) {
         if self.sign_in.is_some() || self.client.is_some() {
+            return;
+        }
+        if let Some(left) = self.waiting() {
+            // Signing in now would only fail at its end.
+            let account = self.signed_out();
+            self.set_account(account);
+            self.say_wait(left);
             return;
         }
         self.restore = None;
@@ -722,6 +750,12 @@ impl Service {
 
     /// Runs `op` on the client; a success clears the shown notices, a failure is reported.
     fn call<T>(&mut self, op: impl FnOnce(&mut Client) -> Result<T, SpotifyError>) -> Option<T> {
+        self.client.as_ref()?;
+        if let Some(left) = self.waiting() {
+            // Nothing goes to Spotify while it asks Aria to wait.
+            self.say_wait(left);
+            return None;
+        }
         let client = self.client.as_mut()?;
         let result = op(client);
         self.keep_refresh_token();
@@ -880,6 +914,9 @@ impl Service {
     fn page_message(&mut self, msg: PageMsg) {
         self.player.heard();
         match msg {
+            PageMsg::Token(reply) if self.waiting().is_some() => {
+                let _ = reply.send(None);
+            }
             PageMsg::Token(reply) => {
                 let token = self
                     .client
@@ -1307,6 +1344,35 @@ impl Service {
         }
     }
 
+    /// How much of a wait Spotify asked for is left, if any.
+    fn waiting(&self) -> Option<Duration> {
+        self.paused_until
+            .map(|until| until.saturating_duration_since(Instant::now()))
+            .filter(|left| !left.is_zero())
+    }
+
+    /// Tells the user, once until something succeeds, how long Spotify asked Aria to wait.
+    fn say_wait(&mut self, left: Duration) {
+        if left > WAIT_IN_SECONDS {
+            let minutes = left.as_secs().div_ceil(60);
+            self.notice_once(
+                NoticeLevel::Warning,
+                "spotify-rate-limited-long",
+                vec![
+                    ("hours", (minutes / 60).to_string()),
+                    ("minutes", (minutes % 60).to_string()),
+                ],
+            );
+        } else {
+            let seconds = left.as_secs().max(1).to_string();
+            self.notice_once(
+                NoticeLevel::Warning,
+                "spotify-rate-limited",
+                vec![("seconds", seconds)],
+            );
+        }
+    }
+
     fn fail(&mut self, error: SpotifyError) {
         tracing::warn!("Spotify: {error}");
         match error {
@@ -1316,12 +1382,12 @@ impl Service {
             SpotifyError::RateLimited { retry_after }
             | SpotifyError::QuotaExceeded { retry_after } => {
                 self.paused_until = Some(Instant::now() + retry_after);
-                let seconds = retry_after.as_secs().max(1).to_string();
-                self.notice_once(
-                    NoticeLevel::Warning,
-                    "spotify-rate-limited",
-                    vec![("seconds", seconds)],
-                );
+                if retry_after > KEEP_WAIT
+                    && let Some(file) = &self.deps.wait_file
+                {
+                    write_wait(file, retry_after);
+                }
+                self.say_wait(retry_after);
             }
             SpotifyError::PremiumRequired => {
                 self.notice_once(NoticeLevel::Warning, "spotify-premium-required", vec![]);
@@ -1359,6 +1425,36 @@ impl Service {
             | SpotifyError::SignInTimedOut
             | SpotifyError::SignInCancelled => self.fail_sign_in(error),
         }
+    }
+}
+
+/// Seconds since 1970, by the system clock.
+fn unix_now() -> Option<u64> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_secs())
+}
+
+/// The end of a wait kept in `file`, if it is not over.
+fn read_wait(file: &std::path::Path) -> Option<Instant> {
+    let until: u64 = std::fs::read_to_string(file).ok()?.trim().parse().ok()?;
+    let left = until.checked_sub(unix_now()?).filter(|left| *left > 0)?;
+    Some(Instant::now() + Duration::from_secs(left).min(MOST_WAIT))
+}
+
+/// Keeps in `file` that Spotify asked to wait `left` from now.
+fn write_wait(file: &std::path::Path, left: Duration) {
+    let Some(now) = unix_now() else {
+        return;
+    };
+    let until = now.saturating_add(left.as_secs()).to_string();
+    let written = file
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(file, until));
+    if let Err(error) = written {
+        tracing::debug!(%error, "couldn't keep Spotify's wait");
     }
 }
 
@@ -1438,6 +1534,7 @@ mod tests {
     use aria_spotify::fake::{FakeSpotify, Reply};
     use std::io::Write;
     use std::net::{TcpListener, TcpStream};
+    use std::path::Path;
     use std::sync::Mutex;
 
     const WAIT: Duration = Duration::from_secs(5);
@@ -1516,6 +1613,17 @@ mod tests {
             port: u16,
             player: PlayerDeps,
         ) -> Harness {
+            Harness::start_full(fake, store, browser, port, player, None)
+        }
+
+        fn start_full(
+            fake: FakeSpotify,
+            store: MemoryStore,
+            browser: Browser,
+            port: u16,
+            player: PlayerDeps,
+            wait_file: Option<PathBuf>,
+        ) -> Harness {
             let store = Arc::new(store);
             let deps = SpotifyDeps {
                 endpoints: fake.endpoints(),
@@ -1528,6 +1636,7 @@ mod tests {
                 slow: Duration::from_secs(1),
                 after_command: Duration::from_millis(20),
                 player,
+                wait_file,
             };
             let (tx, events) = unbounded();
             let tx = Mutex::new(tx);
@@ -2009,6 +2118,137 @@ mod tests {
             after,
             "no polling while asked to wait"
         );
+    }
+
+    /// A session restored from a stored token, with the library loaded, that keeps Spotify's
+    /// requests to wait in `wait_file`.
+    fn signed_in_keeping(wait_file: &Path) -> Harness {
+        let fake = FakeSpotify::start();
+        script_library(&fake);
+        let mut h = Harness::start_full(
+            fake,
+            MemoryStore::holding("stored"),
+            no_browser(),
+            0,
+            PlayerDeps::unavailable(),
+            Some(wait_file.to_path_buf()),
+        );
+        h.expect(|e| matches!(e, SpotifyEvent::Library(l) if !l.loading));
+        h
+    }
+
+    /// Makes Spotify answer what is playing with "the app's quota is used up" for 600 s.
+    fn quota_used_up(h: &mut Harness) {
+        h.fake.reply(
+            "GET",
+            "/v1/me/player",
+            Reply::fixture(429, "error-quota").header("Retry-After", "600"),
+        );
+        h.send(SpotifyRequest::Cadence(Cadence::Fast));
+        let event = h.expect(|e| is_notice(e, "spotify-rate-limited-long"));
+        let SpotifyEvent::Notice(notice) = event else {
+            unreachable!()
+        };
+        assert_eq!(
+            notice.args,
+            vec![("hours", "0".to_owned()), ("minutes", "10".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_long_wait_stops_every_request_until_it_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = signed_in_keeping(&dir.path().join("spotify-wait"));
+        quota_used_up(&mut h);
+        let before = h.fake.requests().len();
+        h.send(SpotifyRequest::Search("abc".to_owned()));
+        h.send(SpotifyRequest::TogglePlay);
+        h.send(SpotifyRequest::ListDevices);
+        h.send(SpotifyRequest::Refresh);
+        h.send(SpotifyRequest::Next);
+        let events = h.during(Duration::from_millis(500));
+        let sent: Vec<String> = h.fake.requests()[before..]
+            .iter()
+            .map(|r| format!("{} {}", r.method, r.path))
+            .collect();
+        assert!(sent.is_empty(), "nothing goes to Spotify: {sent:?}");
+        assert_eq!(
+            notices(&events, "spotify-rate-limited-long"),
+            0,
+            "said once, not for every refused request"
+        );
+    }
+
+    #[test]
+    fn the_wait_is_remembered_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("spotify-wait");
+        let mut first = signed_in_keeping(&file);
+        quota_used_up(&mut first);
+        drop(first);
+
+        let fake = FakeSpotify::start();
+        script_library(&fake);
+        let mut h = Harness::start_full(
+            fake,
+            MemoryStore::holding("stored"),
+            no_browser(),
+            0,
+            PlayerDeps::unavailable(),
+            Some(file),
+        );
+        h.expect(|e| is_notice(e, "spotify-rate-limited-long"));
+        h.during(Duration::from_millis(300));
+        assert_eq!(
+            h.fake.requests().len(),
+            0,
+            "no sign-in attempt while waiting"
+        );
+        assert!(h.seen.iter().any(signed_out), "{:#?}", h.seen);
+        assert_eq!(h.stored().as_deref(), Some("stored"), "the sign-in is kept");
+    }
+
+    #[test]
+    fn connecting_while_spotify_asks_to_wait_does_not_open_the_browser() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("spotify-wait");
+        let in_an_hour = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 3_600;
+        std::fs::write(&file, in_an_hour.to_string()).unwrap();
+        let opened = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&opened);
+        let browser: Browser = Box::new(move |_| {
+            seen.store(true, Ordering::SeqCst);
+            Ok(())
+        });
+        let mut h = Harness::start_full(
+            FakeSpotify::start(),
+            MemoryStore::default(),
+            browser,
+            0,
+            PlayerDeps::unavailable(),
+            Some(file),
+        );
+        h.send(SpotifyRequest::SignIn {
+            done_page: String::new(),
+            failed_page: String::new(),
+        });
+        h.expect(|e| is_notice(e, "spotify-rate-limited-long"));
+        h.during(Duration::from_millis(300));
+        assert!(!opened.load(Ordering::SeqCst), "no sign-in that would fail");
+        assert_eq!(h.fake.requests().len(), 0);
+    }
+
+    #[test]
+    fn a_wait_that_is_over_is_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("spotify-wait");
+        std::fs::write(&file, "1").unwrap();
+        let h = signed_in_keeping(&file);
+        assert!(h.count("POST", "/api/token") > 0, "it signed in as usual");
     }
 
     #[test]

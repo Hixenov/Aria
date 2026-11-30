@@ -504,6 +504,7 @@ spotify-browser-failed = Aria-ն չկարողացավ բացել դիտարկի�
 spotify-offline = Aria-ն չի կարողանում կապվել Spotify-ի հետ։ Ստուգեք կապը։
 # $seconds (Number) - how long Spotify asked Aria to wait
 spotify-rate-limited = Spotify-ը խնդրեց Aria-ին սպասել { $seconds } վ՝ նախքան կրկին դիմելը։
+spotify-rate-limited-long = Spotify-ը խնդրեց Aria-ին սպասել մոտ { $hours } ժ { $minutes } ր։ Մինչ այդ Aria-ն Spotify-ին ոչինչ չի ուղարկում, իսկ դրանից հետո միացումը կրկին կաշխատի։
 spotify-premium-required = Spotify սարքերում նվագարկելու համար անհրաժեշտ է Spotify Premium։
 spotify-no-device = Spotify-ի ակտիվ սարք չկա։ Նախ բացեք Spotify-ը որևէ սարքում։
 spotify-not-allow-listed = Այս Spotify հաշիվը դեռ Aria-ի թույլատրված ցանկում չէ։ Խնդրեք հավելվածի սեփականատիրոջը ավելացնել այն Spotify-ի մշակողի վահանակում։

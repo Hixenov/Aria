@@ -2935,6 +2935,7 @@ music/two.flac
                 slow: Duration::from_secs(1),
                 after_command: Duration::from_millis(20),
                 player: crate::spotify_player::PlayerDeps::unavailable(),
+                wait_file: None,
             });
             let (waker, _) = counting_waker();
             let handle = Backend::start(None, services, waker, SLOW).unwrap();

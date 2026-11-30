@@ -163,6 +163,10 @@ disconnect, it makes no request to Spotify or anyone else.
   access token is handed only to that page; Aria keeps no copy on disk. Turning "Play in Aria"
   off, disconnecting or quitting closes the window; deleting the `spotify-player` folder removes
   the profile.
+- **Spotify's waits.** When Spotify asks Aria to wait longer than a minute before asking again
+  (its limit on how often an app may ask), Aria keeps the time the wait ends, and nothing else,
+  in a file `spotify-wait` in its cache folder, so that it does not ask again before then after
+  a restart. Deleting it is safe.
 - **Removing it.** Settings, Spotify, "Disconnect" deletes the stored token and forgets your
   Spotify library. You can also delete the `Aria` / `spotify` entry from the system store, and
   remove Aria's access on your Spotify account page (Apps).
