@@ -298,6 +298,14 @@ pub(crate) fn pick_image_with_system() -> Option<PathBuf> {
     pollster::block_on(dialog).map(|handle| handle.path().to_path_buf())
 }
 
+/// The system's dialog for one Winamp skin (since 0.5.9).
+pub(crate) fn pick_skin_with_system() -> Option<PathBuf> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .add_filter("Winamp skin (wsz, zip)", &["wsz", "zip"])
+        .pick_file();
+    pollster::block_on(dialog).map(|handle| handle.path().to_path_buf())
+}
+
 fn pick_sounds_with_system() -> Option<Vec<PathBuf>> {
     let filter = SUPPORTED_EXTENSIONS.join(", ");
     let dialog = rfd::AsyncFileDialog::new()

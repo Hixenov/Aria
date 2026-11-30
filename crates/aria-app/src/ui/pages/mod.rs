@@ -84,6 +84,8 @@ pub enum PageAction {
     ChooseBackground,
     /// Choose a picture for the chosen vinyl of the user's own (since 0.5.7).
     ChooseVinylPicture,
+    /// Make a scheme of the user's own from a Winamp skin's colours (since 0.5.9).
+    ImportSkin,
     /// For the update checker: check now, or install what was downloaded.
     Update(UpdateRequest),
     /// Apply and save these settings.

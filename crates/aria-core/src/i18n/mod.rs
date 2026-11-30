@@ -321,6 +321,8 @@ mod tests {
         "custom-new-name",
         "custom-name",
         "custom-delete",
+        "skin-import",
+        "notice-skin-failed",
         "settings-crossfade",
         "settings-crossfade-off",
         "settings-crossfade-hint",

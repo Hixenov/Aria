@@ -42,6 +42,7 @@ Aria opens, the one route Spotify allows for other apps.
    the full-screen record in 0.5.3, colour schemes in 0.5.4, queue
    "play now" and shuffle in 0.5.5, the tray window in 0.5.6, and in 0.5.7 customization:
    colour schemes and vinyls of one's own, a background picture, the interface size and
-   Settings by category; crossfading in 0.5.8.
+   Settings by category; crossfading in 0.5.8; colour schemes from classic Winamp skins in
+   0.5.9 (their colours only, not their pictures).
 6. **Production release.** Full testing, performance profiling, security and dependency
    audits, cross-platform builds and installers, documentation, and the 1.0 release.

@@ -282,7 +282,8 @@ impl Palette {
     }
 }
 
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+/// `a` moved toward `b` by `t` (0 to 1).
+pub(crate) fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let ch = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
     Color32::from_rgb(ch(a.r(), b.r()), ch(a.g(), b.g()), ch(a.b(), b.b()))
 }

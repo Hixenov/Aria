@@ -11,6 +11,7 @@ pub mod icon;
 pub mod media_controls;
 pub mod nav;
 mod shortcuts;
+pub mod skin;
 pub mod spotify;
 pub mod track_notify;
 pub mod tray;

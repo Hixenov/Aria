@@ -18,7 +18,7 @@ Aria never decodes Spotify audio itself: Spotify support means your Spotify libr
 control of your Spotify devices, and playback in Spotify's own Web Playback SDK in a browser
 window Aria opens, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
 
-## Status: version 0.5.8
+## Status: version 0.5.9
 
 Every feature below is checked by automated tests on Windows, macOS and Linux in CI. Many have
 not yet been tried by hand on a real desktop; the checks still to do are in
@@ -47,7 +47,7 @@ What Aria does now:
 - **Equalizer** (since 0.5.1). Ten bands from 31 Hz to 16 kHz and a preamp, ±12 dB, with presets (Settings, Equalizer), for local playback. Changes glide in without a click; off, the music is untouched, bit for bit.
 - **Visualizer** (since 0.5.2). 48 spectrum bars along the bottom of the full-screen record move with the music Aria plays; Settings, Appearance can turn them off.
 - **Colour schemes** (since 0.5.4). Teal, Midnight, Forest, Sunset, Rose and Graphite, each dark and light, with your own accent on top if you like.
-- **Make it your own** (since 0.5.7). Colour schemes of your own, every colour of them; the size of the whole interface; a background picture behind the pages (and the full-screen record, if you like); and vinyls of your own for the full-screen record, in your colours or from a picture. Settings shows one category at a time.
+- **Make it your own** (since 0.5.7). Colour schemes of your own, every colour of them, or taken from a classic Winamp skin (since 0.5.9); the size of the whole interface; a background picture behind the pages (and the full-screen record, if you like); and vinyls of your own for the full-screen record, in your colours or from a picture. Settings shows one category at a time.
 - English, Russian and Armenian.
 
 Formats: MP3, FLAC, WAV, AIFF, AAC and ALAC in `.m4a`, Ogg Vorbis and Opus. What changed in each version is in the [changelog](CHANGELOG.md), and the checks for a person are in [docs/testing](docs/testing).
@@ -159,7 +159,7 @@ cargo build --release --locked -p aria-app
 ISCC.exe /DAppVersion=<version> packaging\windows\aria.iss
 ```
 
-It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.5.8). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.5.9). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
 
 The macOS and Linux files of a release are built by `.github/workflows/release.yml` when the release is published.
 

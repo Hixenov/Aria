@@ -419,6 +419,8 @@ pub struct AriaApp {
     image_picker: crate::folders::Picker<std::path::PathBuf>,
     /// What the picture being chosen is for.
     picking_for: PickFor,
+    /// The dialog for choosing a Winamp skin.
+    skin_picker: crate::folders::Picker<std::path::PathBuf>,
     /// The background picture, decoded.
     backdrop: crate::ui::backdrop::Backdrop,
     /// The lyrics of what plays.
@@ -541,6 +543,7 @@ impl AriaApp {
             tray_popup: crate::ui::tray_popup::TrayPopup::default(),
             image_picker: crate::folders::Picker::new(crate::folders::pick_image_with_system),
             picking_for: PickFor::Background,
+            skin_picker: crate::folders::Picker::new(crate::folders::pick_skin_with_system),
             backdrop: crate::ui::backdrop::Backdrop::default(),
             lyrics: LyricsWatch::default(),
             cannot_hide: false,
@@ -633,6 +636,7 @@ impl AriaApp {
         self.collect_picked_folder();
         self.collect_picked_sounds();
         self.collect_picked_image(&ctx);
+        self.collect_picked_skin(&ctx);
         self.open_dropped(&ctx);
         self.handle_shortcuts(&ctx);
 
@@ -2102,6 +2106,36 @@ impl AriaApp {
         self.update_settings(ctx, settings);
     }
 
+    /// Makes a scheme of the user's own from the Winamp skin chosen, if one was, named after its
+    /// file, and chooses it.
+    fn collect_picked_skin(&mut self, ctx: &egui::Context) {
+        let Some(file) = self.skin_picker.picked() else {
+            return;
+        };
+        let colours = match crate::skin::read(&file) {
+            Ok(colours) => colours,
+            Err(error) => {
+                tracing::warn!(%error, "a Winamp skin could not be used");
+                self.notify(ctx, Notice::new(NoticeLevel::Error, "notice-skin-failed"));
+                return;
+            }
+        };
+        let mut settings = self.settings.clone();
+        if settings.user_schemes.len() >= aria_core::settings::USER_SCHEMES_MAX {
+            return;
+        }
+        let name = file
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        settings
+            .user_schemes
+            .push(crate::skin::scheme(&colours, name));
+        settings.user_scheme = settings.user_schemes.len() - 1;
+        settings.scheme = aria_core::settings::Scheme::Custom;
+        self.update_settings(ctx, settings);
+    }
+
     fn collect_picked_sounds(&mut self) {
         if let Some(files) = self.sound_picker.picked() {
             self.send(Command::AddSounds(files));
@@ -2340,6 +2374,11 @@ impl AriaApp {
             }
             PageAction::AddSounds => self.pick_sounds(ctx),
             PageAction::ChooseBackground => self.pick_image(ctx, PickFor::Background),
+            PageAction::ImportSkin => {
+                if let Err(err) = self.skin_picker.start(ctx) {
+                    tracing::warn!(%err, "could not open the skin dialog");
+                }
+            }
             PageAction::ChooseVinylPicture => {
                 let purpose = PickFor::vinyl(&self.settings, self.settings.user_vinyl);
                 self.pick_image(ctx, purpose);
@@ -3804,6 +3843,93 @@ mod tests {
                 app.collect_picked_image(ctx);
                 std::thread::sleep(Duration::from_millis(5));
             }
+        }
+
+        /// A skin with the playlist's colours, stored in a zip.
+        fn skin_bytes() -> Vec<u8> {
+            let text = b"[Text]\nNormal=#00FF00\nCurrent=#FFFFFF\nNormalBG=#000000\n";
+            let name = b"pledit.txt";
+            let mut out = Vec::new();
+            out.extend(0x0403_4b50u32.to_le_bytes());
+            out.extend([20, 0, 0, 0, 0, 0]);
+            out.extend([0; 8]);
+            out.extend((text.len() as u32).to_le_bytes());
+            out.extend((text.len() as u32).to_le_bytes());
+            out.extend((name.len() as u16).to_le_bytes());
+            out.extend([0, 0]);
+            out.extend(name);
+            out.extend(text);
+            let central_at = out.len() as u32;
+            let mut central = Vec::new();
+            central.extend(0x0201_4b50u32.to_le_bytes());
+            central.extend([20, 0, 20, 0, 0, 0, 0, 0]);
+            central.extend([0; 8]);
+            central.extend((text.len() as u32).to_le_bytes());
+            central.extend((text.len() as u32).to_le_bytes());
+            central.extend((name.len() as u16).to_le_bytes());
+            central.extend([0; 12]);
+            central.extend(0u32.to_le_bytes());
+            central.extend(name);
+            let size = central.len() as u32;
+            out.extend(central);
+            out.extend(0x0605_4b50u32.to_le_bytes());
+            out.extend([0, 0, 0, 0, 1, 0, 1, 0]);
+            out.extend(size.to_le_bytes());
+            out.extend(central_at.to_le_bytes());
+            out.extend([0, 0]);
+            out
+        }
+
+        #[test]
+        fn a_winamp_skin_becomes_a_scheme_of_ones_own() {
+            fn picked() -> std::path::PathBuf {
+                std::env::temp_dir().join(format!("aria-test-Bento-{}.wsz", std::process::id()))
+            }
+            std::fs::write(picked(), skin_bytes()).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = app_in(dir.path());
+            app.skin_picker = crate::folders::Picker::new(|| Some(picked()));
+            let ctx = egui::Context::default();
+            app.handle_page_action(&ctx, PageAction::ImportSkin);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while app.settings.user_schemes.is_empty() && Instant::now() < deadline {
+                app.collect_picked_skin(&ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(app.settings.scheme, aria_core::settings::Scheme::Custom);
+            let mine = &app.settings.user_schemes[app.settings.user_scheme];
+            assert!(mine.name.starts_with("aria-test-Bento"), "{}", mine.name);
+            assert_eq!(
+                mine.dark.map(|c| c.bg),
+                Some(aria_core::settings::Rgb { r: 0, g: 0, b: 0 })
+            );
+            let _ = std::fs::remove_file(picked());
+        }
+
+        #[test]
+        fn a_file_that_is_not_a_skin_says_so() {
+            fn picked() -> std::path::PathBuf {
+                std::env::temp_dir().join(format!("aria-test-noskin-{}.wsz", std::process::id()))
+            }
+            std::fs::write(picked(), b"not a zip").unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = app_in(dir.path());
+            app.skin_picker = crate::folders::Picker::new(|| Some(picked()));
+            let ctx = egui::Context::default();
+            app.handle_page_action(&ctx, PageAction::ImportSkin);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while app.toasts.is_empty() && Instant::now() < deadline {
+                app.collect_picked_skin(&ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(app.settings.user_schemes.is_empty());
+            assert!(
+                app.toasts
+                    .notices()
+                    .any(|notice| notice.key == "notice-skin-failed"),
+                "no notice"
+            );
+            let _ = std::fs::remove_file(picked());
         }
 
         #[test]

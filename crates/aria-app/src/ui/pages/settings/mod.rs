@@ -226,7 +226,9 @@ fn category_cards(ui: &mut Ui, ctx: &mut PageCtx<'_>, s: &mut Settings, category
     match category {
         Category::General => general(ui, ctx.tr, &ctx.palette, s),
         Category::Appearance => {
-            appearance(ui, ctx.tr, &ctx.palette, s);
+            if appearance(ui, ctx.tr, &ctx.palette, s) {
+                ctx.out.push(PageAction::ImportSkin);
+            }
             let (palette, title) = (ctx.palette, ctx.tr.tr("settings-background"));
             group(ui, &palette, &title, |ui| {
                 appearance::background(ui, ctx, s)
@@ -292,14 +294,18 @@ fn general(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
 
 /// The theme, the colour scheme (and the custom one's colours), the accents, the interface
 /// size and the visualizer.
-fn appearance(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
+/// Whether a Winamp skin was asked for.
+fn appearance(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) -> bool {
+    let mut import = false;
     group(ui, p, &tr.tr("settings-cat-appearance"), |ui| {
         row(ui, p, &tr.tr("settings-theme"), |ui| {
             theme_switch(ui, tr, p, &mut s.theme);
         });
         divider(ui);
         let scheme = tr.tr("settings-scheme");
-        row(ui, p, &scheme, |ui| scheme_combo(ui, tr, &scheme, s));
+        row(ui, p, &scheme, |ui| {
+            import = scheme_combo(ui, tr, &scheme, s)
+        });
         divider(ui);
         if s.scheme == Scheme::Custom {
             appearance::custom_colours(ui, tr, p, s);
@@ -323,6 +329,7 @@ fn appearance(ui: &mut Ui, tr: &Localizer, p: &Palette, s: &mut Settings) {
         let keys = ["settings-visualizer", "settings-visualizer-hint"];
         switch_row(ui, tr, p, keys, &mut s.visualizer);
     });
+    import
 }
 
 /// Where lyrics may come from.
@@ -488,7 +495,8 @@ fn log_level_combo(ui: &mut Ui, tr: &Localizer, name: &str, level: &mut LogLevel
 /// The colour scheme menu: the ready-made schemes, then the user's own by name, then "New
 /// scheme". Each name sits beside a dot of its accent for the theme shown now, in the menu's own
 /// text colour, so the chosen one stays readable on its highlight.
-fn scheme_combo(ui: &mut Ui, tr: &Localizer, name: &str, s: &mut Settings) {
+fn scheme_combo(ui: &mut Ui, tr: &Localizer, name: &str, s: &mut Settings) -> bool {
+    let mut import = false;
     let dark = ui.visuals().dark_mode;
     let shown = match (s.scheme, s.user_schemes.get(s.user_scheme)) {
         (Scheme::Custom, Some(mine)) => mine.name.clone(),
@@ -538,10 +546,14 @@ fn scheme_combo(ui: &mut Ui, tr: &Localizer, name: &str, s: &mut Settings) {
                 if ui.selectable_label(false, tr.tr("custom-new")).clicked() {
                     appearance::new_scheme(tr, s);
                 }
+                if ui.selectable_label(false, tr.tr("skin-import")).clicked() {
+                    import = true;
+                }
             }
         })
         .response
         .accessible_name(name);
+    import
 }
 
 /// Dark, Light and System side by side, the current one filled with the accent.
@@ -1024,6 +1036,25 @@ mod tests {
         );
         let colour = harness.state().english("vinyl-colour-main");
         assert!(harness.query_by_label(&colour).is_none());
+    }
+
+    #[test]
+    fn a_winamp_skin_is_asked_for_from_the_scheme_menu() {
+        let mut harness = page();
+        let label = harness.state().english("settings-scheme");
+        click_on(&mut harness, Role::ComboBox, &label);
+        harness.run();
+        let import = harness.state().english("skin-import");
+        harness
+            .get_by_role(Role::ListBox)
+            .get_by_role_and_label(Role::Button, &import)
+            .click();
+        harness.run();
+        assert!(
+            harness.state().out.contains(&PageAction::ImportSkin),
+            "{:?}",
+            harness.state().out
+        );
     }
 
     #[test]
