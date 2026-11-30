@@ -217,8 +217,7 @@ impl<T: Send + 'static> Picker<T> {
     }
 
     /// Whether a dialog is open or its answer is waiting to be collected.
-    #[cfg(test)]
-    fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         self.open
     }
 }

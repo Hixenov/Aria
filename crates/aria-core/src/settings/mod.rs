@@ -122,10 +122,11 @@ pub const USER_SCHEME_NAME_MAX: usize = 40;
 /// A theme not edited yet (`None`) is Teal's.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct UserScheme {
+    #[serde(default)]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_or_default")]
     pub dark: Option<CustomColours>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_or_default")]
     pub light: Option<CustomColours>,
 }
 
@@ -248,12 +249,16 @@ impl VinylStyle {
 /// [`VinylStyle::Picture`] a file name in Aria's `appearance` data folder.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct UserVinyl {
+    #[serde(default)]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_or_default")]
     pub style: VinylStyle,
-    #[serde(default = "default_vinyl_colours")]
+    #[serde(
+        default = "default_vinyl_colours",
+        deserialize_with = "lenient_vinyl_colours"
+    )]
     pub colours: [Rgb; 3],
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_or_default")]
     pub picture: Option<String>,
 }
 
@@ -419,6 +424,52 @@ where
             Ok(fallback)
         }
     }
+}
+
+/// [`lenient`] for [`UserVinyl::colours`].
+fn lenient_vinyl_colours<'de, D: Deserializer<'de>>(d: D) -> Result<[Rgb; 3], D::Error> {
+    lenient(d, default_vinyl_colours())
+}
+
+/// A list whose entries are read one by one: an entry that cannot be read is dropped alone,
+/// and anything but a list is an empty one.
+fn lenient_list<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Item<T> {
+        Valid(T),
+        Other(serde::de::IgnoredAny),
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw<T> {
+        List(Vec<Item<T>>),
+        Other(serde::de::IgnoredAny),
+    }
+    let items = match Raw::<T>::deserialize(d)? {
+        Raw::List(items) => items,
+        Raw::Other(_) => {
+            tracing::warn!("ignoring a list setting of the wrong type");
+            return Ok(Vec::new());
+        }
+    };
+    Ok(items
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Valid(value) => Some(value),
+            Item::Other(_) => {
+                tracing::warn!(
+                    expected = std::any::type_name::<T>(),
+                    "ignoring an entry that cannot be read"
+                );
+                None
+            }
+        })
+        .collect())
 }
 
 /// [`lenient`], for a setting whose default is its type's.
@@ -671,7 +722,7 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient_or_default")]
     pub scheme: Scheme,
     /// The user's own colour schemes, at most [`USER_SCHEMES_MAX`] (since 0.5.7).
-    #[serde(deserialize_with = "lenient_or_default")]
+    #[serde(deserialize_with = "lenient_list")]
     pub user_schemes: Vec<UserScheme>,
     /// Which of them is in use while the scheme is [`Scheme::Custom`].
     #[serde(deserialize_with = "lenient_or_default")]
@@ -691,7 +742,7 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient_or_default")]
     pub background_full_screen: bool,
     /// The user's own vinyls, at most [`USER_VINYLS_MAX`] (since 0.5.7).
-    #[serde(deserialize_with = "lenient_or_default")]
+    #[serde(deserialize_with = "lenient_list")]
     pub user_vinyls: Vec<UserVinyl>,
     /// Which of them the record wears while the finish is [`VinylFinish::Custom`].
     #[serde(deserialize_with = "lenient_or_default")]
@@ -913,13 +964,8 @@ impl Settings {
         self.equalizer = self.equalizer.sanitized();
         self.user_schemes.truncate(USER_SCHEMES_MAX);
         for scheme in &mut self.user_schemes {
-            let name: String = scheme
-                .name
-                .trim()
-                .chars()
-                .take(USER_SCHEME_NAME_MAX)
-                .collect();
-            scheme.name = name;
+            // Not trimmed: this runs as the name is typed, and a space typed last must stay.
+            scheme.name = scheme.name.chars().take(USER_SCHEME_NAME_MAX).collect();
         }
         if self.user_scheme >= self.user_schemes.len() {
             self.user_scheme = 0;
@@ -937,12 +983,7 @@ impl Settings {
         self.background = self.background.take().filter(|name| plain_file_name(name));
         self.user_vinyls.truncate(USER_VINYLS_MAX);
         for vinyl in &mut self.user_vinyls {
-            vinyl.name = vinyl
-                .name
-                .trim()
-                .chars()
-                .take(USER_SCHEME_NAME_MAX)
-                .collect();
+            vinyl.name = vinyl.name.chars().take(USER_SCHEME_NAME_MAX).collect();
             vinyl.picture = vinyl.picture.take().filter(|name| plain_file_name(name));
         }
         if self.user_vinyl >= self.user_vinyls.len() {
@@ -1113,10 +1154,12 @@ mod tests {
         let broken: Settings =
             toml::from_str("[[user_schemes]]\nname = \"x\"\n[user_schemes.dark]\nbg = \"#zz\"")
                 .unwrap();
-        assert!(
-            broken.user_schemes.is_empty(),
-            "a broken list falls back to none"
+        assert_eq!(
+            broken.user_schemes.len(),
+            1,
+            "a broken colour does not lose the scheme"
         );
+        assert_eq!(broken.user_schemes[0].dark, None);
         // A chosen scheme that is gone falls back to Teal.
         let gone = Settings {
             scheme: Scheme::Custom,
@@ -1142,6 +1185,27 @@ mod tests {
             long.user_schemes[0].name.chars().count(),
             USER_SCHEME_NAME_MAX
         );
+    }
+
+    #[test]
+    fn a_broken_scheme_or_vinyl_is_dropped_alone_and_names_keep_their_spaces() {
+        let text = "[[user_schemes]]\nname = \"Good\"\n\
+            [[user_schemes]]\nname = 7\n\
+            [[user_vinyls]]\nname = \"Night \"\nstyle = \"hologram\"\n\
+            [[user_vinyls]]\nstyle = \"marble\"\ncolours = \"red\"\n";
+        let s = toml::from_str::<Settings>(text).unwrap().sanitized();
+        assert_eq!(s.user_schemes.len(), 1, "only the broken one goes");
+        assert_eq!(s.user_schemes[0].name, "Good");
+        assert_eq!(s.user_vinyls.len(), 2);
+        assert_eq!(s.user_vinyls[0].name, "Night ", "a space typed last stays");
+        assert_eq!(
+            s.user_vinyls[0].style,
+            VinylStyle::Solid,
+            "an unknown style"
+        );
+        assert_eq!(s.user_vinyls[1].name, "");
+        assert_eq!(s.user_vinyls[1].style, VinylStyle::Marble);
+        assert_eq!(s.user_vinyls[1].colours, default_vinyl_colours());
     }
 
     #[test]

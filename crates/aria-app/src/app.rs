@@ -228,11 +228,28 @@ struct LyricsWatch {
 }
 
 /// What a picture being chosen is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum PickFor {
     Background,
-    /// The vinyl of the user's own at this index.
-    Vinyl(usize),
+    /// A vinyl of the user's own: where it was and what it was, to find it again if the list
+    /// changes while the dialog is open.
+    Vinyl {
+        index: usize,
+        name: String,
+        picture: Option<String>,
+    },
+}
+
+impl PickFor {
+    /// For the vinyl at `index` in `s`.
+    fn vinyl(s: &Settings, index: usize) -> PickFor {
+        let vinyl = s.user_vinyls.get(index);
+        PickFor::Vinyl {
+            index,
+            name: vinyl.map(|v| v.name.clone()).unwrap_or_default(),
+            picture: vinyl.and_then(|v| v.picture.clone()),
+        }
+    }
 }
 
 /// The application: settings, localization, navigation and the handles it drives.
@@ -1673,15 +1690,13 @@ impl AriaApp {
         };
         let spotify = (self.spotify.active == ActivePlayer::Spotify)
             .then(|| self.spotify.playback.as_deref().unwrap_or(&idle));
-        let backdrop_file = self
-            .settings
-            .background_full_screen
-            .then(|| self.background_file())
-            .flatten();
-        let backdrop = self
-            .backdrop
-            .texture(ctx, backdrop_file.as_deref())
-            .cloned();
+        // Not asked for at all when it stays off the record, so the pages keep theirs.
+        let backdrop = if self.settings.background_full_screen {
+            let file = self.background_file();
+            self.backdrop.texture(ctx, file.as_deref()).cloned()
+        } else {
+            None
+        };
         let backdrop_dim = self.settings.background_dim;
         let show_bars = self.settings.visualizer && self.spotify.active != ActivePlayer::Spotify;
         let lyrics_position = self.now_playing().map_or(0, |now| now.position_ms);
@@ -2008,6 +2023,10 @@ impl AriaApp {
 
     /// Opens the picture dialog, for `purpose`.
     fn pick_image(&mut self, ctx: &egui::Context, purpose: PickFor) {
+        if self.image_picker.is_open() {
+            // The open dialog's picture goes where it was asked for.
+            return;
+        }
         self.picking_for = purpose;
         if let Err(err) = self.image_picker.start(ctx) {
             tracing::warn!(%err, "could not open the picture dialog");
@@ -2020,7 +2039,7 @@ impl AriaApp {
         let Some(file) = self.image_picker.picked() else {
             return;
         };
-        let purpose = self.picking_for;
+        let purpose = self.picking_for.clone();
         let Some(dir) = self.appearance_dir() else {
             return;
         };
@@ -2041,7 +2060,7 @@ impl AriaApp {
             .map_or(0, |since| since.as_millis());
         let prefix = match purpose {
             PickFor::Background => "background",
-            PickFor::Vinyl(_) => "vinyl",
+            PickFor::Vinyl { .. } => "vinyl",
         };
         let name = format!("{prefix}-{stamp}.{extension}");
         let copied =
@@ -2054,21 +2073,29 @@ impl AriaApp {
             );
             return;
         }
+        // The picture it replaces goes when the settings change.
         let mut settings = self.settings.clone();
         match purpose {
-            PickFor::Background => {
-                if let Some(old) = self.background_file() {
-                    let _ = std::fs::remove_file(old);
-                }
-                settings.background = Some(name);
-            }
-            PickFor::Vinyl(index) => {
-                let Some(vinyl) = settings.user_vinyls.get_mut(index) else {
+            PickFor::Background => settings.background = Some(name),
+            PickFor::Vinyl {
+                index,
+                name: vinyl_name,
+                picture,
+            } => {
+                let same = |v: &aria_core::settings::UserVinyl| {
+                    v.name == vinyl_name && v.picture == picture
+                };
+                let found = settings
+                    .user_vinyls
+                    .get(index)
+                    .filter(|v| same(v))
+                    .map(|_| index)
+                    .or_else(|| settings.user_vinyls.iter().position(same));
+                let Some(vinyl) = found.and_then(|i| settings.user_vinyls.get_mut(i)) else {
                     // Deleted while the dialog was open.
                     let _ = std::fs::remove_file(dir.join(&name));
                     return;
                 };
-                // The one it replaces goes when the settings change.
                 vinyl.picture = Some(name);
             }
         }
@@ -2245,7 +2272,9 @@ impl AriaApp {
             }
             PageAction::Spotify(request) => self.send(Command::Spotify(request)),
             PageAction::ResetSettings => {
+                let old = self.settings.clone();
                 self.apply_settings(ctx, Settings::default());
+                self.prune_appearance(&old);
                 self.outstanding_resets = self.outstanding_resets.saturating_add(1);
                 self.send(Command::ResetSettings);
             }
@@ -2312,7 +2341,8 @@ impl AriaApp {
             PageAction::AddSounds => self.pick_sounds(ctx),
             PageAction::ChooseBackground => self.pick_image(ctx, PickFor::Background),
             PageAction::ChooseVinylPicture => {
-                self.pick_image(ctx, PickFor::Vinyl(self.settings.user_vinyl));
+                let purpose = PickFor::vinyl(&self.settings, self.settings.user_vinyl);
+                self.pick_image(ctx, purpose);
             }
             PageAction::AskSoundName(id) => self.open_name_dialog(NameFor::Sound(id)),
             PageAction::SetSoundVolume { id, volume } => {
@@ -2615,8 +2645,31 @@ impl AriaApp {
         if new == self.settings {
             return;
         }
+        let old = self.settings.clone();
         self.apply_settings(ctx, new.clone());
+        self.prune_appearance(&old);
         self.send(Command::UpdateSettings(new));
+    }
+
+    /// Removes Aria's copies of the pictures `old` used and the settings no longer do. Only
+    /// for changes the user made here: settings that come from the backend may be older.
+    fn prune_appearance(&self, old: &Settings) {
+        let Some(dir) = self.appearance_dir() else {
+            return;
+        };
+        let used = |s: &Settings| -> Vec<String> {
+            s.background
+                .iter()
+                .chain(s.user_vinyls.iter().filter_map(|v| v.picture.as_ref()))
+                .cloned()
+                .collect()
+        };
+        let now = used(&self.settings);
+        for name in used(old) {
+            if !now.contains(&name) {
+                let _ = std::fs::remove_file(dir.join(&name));
+            }
+        }
     }
 
     /// Applies `new` to the running app without asking the backend to save it.
@@ -2632,22 +2685,6 @@ impl AriaApp {
             || old.accent_light != new.accent_light
         {
             self.style_dirty = true;
-        }
-        if old.user_vinyls != self.settings.user_vinyls
-            && let Some(dir) = self.appearance_dir()
-        {
-            // Aria's copies of pictures no vinyl wears any more.
-            let kept = |name: &String| {
-                self.settings
-                    .user_vinyls
-                    .iter()
-                    .any(|v| v.picture.as_ref() == Some(name))
-            };
-            for name in old.user_vinyls.iter().filter_map(|v| v.picture.as_ref()) {
-                if !kept(name) {
-                    let _ = std::fs::remove_file(dir.join(name));
-                }
-            }
         }
         if old.language != new.language {
             let language = new.language.unwrap_or_else(os_language);
@@ -3751,6 +3788,101 @@ mod tests {
             }
         }
 
+        fn vinyl(name: &str) -> aria_core::settings::UserVinyl {
+            aria_core::settings::UserVinyl {
+                name: name.to_owned(),
+                style: aria_core::settings::VinylStyle::Picture,
+                colours: aria_core::settings::default_vinyl_colours(),
+                picture: None,
+            }
+        }
+
+        /// Waits for the dialog's answer to be collected.
+        fn collect_until(app: &mut AriaApp, ctx: &egui::Context, done: impl Fn(&AriaApp) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !done(app) && Instant::now() < deadline {
+                app.collect_picked_image(ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        #[test]
+        fn removing_the_background_removes_arias_copy() {
+            fn picked() -> std::path::PathBuf {
+                std::env::temp_dir().join(format!("aria-test-remove-{}.png", std::process::id()))
+            }
+            let dir = tempfile::tempdir().unwrap();
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))
+                .save(picked())
+                .unwrap();
+            let mut app = app_in(dir.path());
+            app.image_picker = crate::folders::Picker::new(|| Some(picked()));
+            let ctx = egui::Context::default();
+            app.pick_image(&ctx, PickFor::Background);
+            collect_until(&mut app, &ctx, |app| app.settings.background.is_some());
+            let file = app.background_file().expect("a background");
+            assert!(file.is_file());
+            let mut settings = app.settings.clone();
+            settings.background = None;
+            app.update_settings(&ctx, settings);
+            assert!(!file.exists(), "Aria's copy goes with it");
+            let _ = std::fs::remove_file(picked());
+        }
+
+        #[test]
+        fn a_second_dialog_does_not_change_what_the_first_is_for() {
+            fn picked() -> std::path::PathBuf {
+                std::env::temp_dir().join(format!("aria-test-second-{}.png", std::process::id()))
+            }
+            let dir = tempfile::tempdir().unwrap();
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))
+                .save(picked())
+                .unwrap();
+            let mut app = app_in(dir.path());
+            app.image_picker = crate::folders::Picker::new(|| Some(picked()));
+            let ctx = egui::Context::default();
+            let mut settings = app.settings.clone();
+            settings.user_vinyls = vec![vinyl("A")];
+            app.update_settings(&ctx, settings);
+            app.pick_image(&ctx, PickFor::Background);
+            app.pick_image(&ctx, PickFor::vinyl(&app.settings, 0));
+            collect_until(&mut app, &ctx, |app| app.settings.background.is_some());
+            assert!(
+                app.settings.background.is_some(),
+                "it went where it was asked for"
+            );
+            assert_eq!(app.settings.user_vinyls[0].picture, None);
+            let _ = std::fs::remove_file(picked());
+        }
+
+        #[test]
+        fn a_vinyl_picture_finds_its_vinyl_after_another_is_deleted() {
+            fn picked() -> std::path::PathBuf {
+                std::env::temp_dir().join(format!("aria-test-moved-{}.png", std::process::id()))
+            }
+            let dir = tempfile::tempdir().unwrap();
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))
+                .save(picked())
+                .unwrap();
+            let mut app = app_in(dir.path());
+            app.image_picker = crate::folders::Picker::new(|| Some(picked()));
+            let ctx = egui::Context::default();
+            let mut settings = app.settings.clone();
+            settings.user_vinyls = vec![vinyl("A"), vinyl("B")];
+            app.update_settings(&ctx, settings);
+            app.pick_image(&ctx, PickFor::vinyl(&app.settings, 1));
+            let mut settings = app.settings.clone();
+            settings.user_vinyls.remove(0);
+            app.update_settings(&ctx, settings);
+            collect_until(&mut app, &ctx, |app| {
+                app.settings.user_vinyls[0].picture.is_some()
+            });
+            assert_eq!(app.settings.user_vinyls.len(), 1);
+            assert_eq!(app.settings.user_vinyls[0].name, "B");
+            assert!(app.settings.user_vinyls[0].picture.is_some(), "B got it");
+            let _ = std::fs::remove_file(picked());
+        }
+
         #[test]
         fn a_vinyl_picture_is_copied_in_and_goes_with_its_vinyl() {
             use aria_core::settings::{UserVinyl, VinylFinish, VinylStyle, default_vinyl_colours};
@@ -3774,7 +3906,7 @@ mod tests {
                 picture: None,
             }];
             app.update_settings(&ctx, settings);
-            app.pick_image(&ctx, PickFor::Vinyl(0));
+            app.pick_image(&ctx, PickFor::vinyl(&app.settings, 0));
             let deadline = Instant::now() + Duration::from_secs(5);
             while app.settings.user_vinyls[0].picture.is_none() && Instant::now() < deadline {
                 app.collect_picked_image(&ctx);

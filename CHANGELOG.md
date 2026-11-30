@@ -12,14 +12,14 @@ Asked for by the user. Checked with automated tests only: nobody has looked at a
 ### Added
 
 - **Settings by category.** The Settings page lists General, Appearance, Playback, Equalizer, Lyrics, Library, Soundboard, Spotify, Updates, Advanced and About in a column beside the page (or above it, on a narrow window) and shows one category at a time.
-- **Colour schemes of your own** (Settings, Appearance, "Colour scheme", then "New scheme…"). Up to 20, each with a name and every colour of the dark and of the light theme: the background, the surfaces, the borders, the text, the muted text, the accent and the danger colour. A new one starts from the colours shown; "Start from" copies a ready-made scheme's; Aria warns when text would be hard to read. "Delete scheme" goes back to Teal when the last one goes.
+- **Colour schemes of your own** (Settings, Appearance, "Colour scheme", then "New scheme…"). Up to 20, each with a name and every colour of the dark and of the light theme: the background, the surfaces, the borders, the text, the muted text, the accent and the danger colour. A new one starts from the colours shown; "Start from" copies a ready-made scheme's; Aria warns when text would be hard to read. "Delete scheme" goes back to Teal when the last one goes. A scheme of your own has its own accent: the accent rows apply to the ready-made schemes.
 - **The interface size**, 80 % to 150 % (Settings, Appearance). It applies when you let go of the slider.
-- **A background picture** (Settings, Appearance, "Background picture"): PNG, JPEG, WebP or BMP, behind every page, veiled by the scheme's background so the text stays readable ("Dim", 0 to 95 %), and, if you like, behind the full-screen record too. Aria keeps its own copy, so the picture stays when the original moves.
+- **A background picture** (Settings, Appearance, "Background picture"): PNG, JPEG or BMP, behind every page, veiled by the scheme's background so the text stays readable ("Dim", 0 to 95 %), and, if you like, behind the full-screen record too. Aria keeps its own copy, so the picture stays when the original moves.
 - **Vinyls of your own** (Settings, Appearance, "Record", in the "Record finish" menu, "New vinyl…"). Up to 20, each with a name and a style: one colour, splatter or marble in three colours of your choice (with a preview), or a picture of your own cut to a disc around the label. The finish menu also chooses Aria's own finishes, and the full-screen finish panel has your chosen vinyl beside them. A picture that cannot be read leaves the record black.
 
 ### Changed
 
-- Version 0.5.7. New settings: `user_schemes` and `user_scheme`, `ui_scale`, `background`, `background_dim` and `background_full_screen`, `user_vinyls` and `user_vinyl`, a `custom` scheme and a `custom` vinyl finish. A scheme or vinyl of your own that is gone falls back to Teal or black.
+- Version 0.5.7. New settings: `user_schemes` and `user_scheme`, `ui_scale`, `background`, `background_dim` and `background_full_screen`, `user_vinyls` and `user_vinyl`, a `custom` scheme and a `custom` vinyl finish. A scheme or vinyl of your own that is gone falls back to Teal or black, and one that cannot be read is dropped alone, the others kept.
 - The theme, the colour scheme, the accents and the visualizer moved to Settings, Appearance; LRCLIB lyrics to Settings, Lyrics.
 
 ## [0.5.6] - 2026-11-30 (the tray window)

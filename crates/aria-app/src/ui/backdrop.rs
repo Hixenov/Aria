@@ -11,7 +11,7 @@ use eframe::egui::{self, Color32, ColorImage, Painter, Rect, TextureHandle, Text
 const LONGEST: u32 = 2560;
 
 /// The pictures Aria takes for a background, by extension.
-pub const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "bmp"];
+pub const EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "bmp"];
 
 pub struct Backdrop {
     /// The file asked for last.
@@ -132,6 +132,18 @@ mod tests {
         std::fs::write(&broken, b"not a picture").unwrap();
         assert!(decode(&broken).is_none());
         assert!(decode(&dir.path().join("missing.png")).is_none());
+    }
+
+    #[test]
+    fn every_offered_picture_type_decodes() {
+        let dir = tempfile::tempdir().unwrap();
+        for extension in EXTENSIONS {
+            let file = dir.path().join(format!("p.{extension}"));
+            image::RgbImage::from_pixel(4, 4, image::Rgb([10, 20, 30]))
+                .save(&file)
+                .unwrap_or_else(|e| panic!("{extension}: {e}"));
+            assert!(decode(&file).is_some(), "{extension}");
+        }
     }
 
     #[test]

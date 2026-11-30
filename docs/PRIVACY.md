@@ -59,7 +59,8 @@ Everything Aria writes stays on your machine:
    (`vinyl-<number>.<extension>`), so they stay when the originals move. Aria removes its copy
    when you remove or replace the picture or delete the vinyl; it never touches the original.
    Nothing about them is sent anywhere. `settings.toml` holds their file names, and your own
-   schemes' and vinyls' names and colours.
+   schemes' and vinyls' names and colours. Backups do not include this folder: after a
+   restore, a picture that is no longer there leaves no background or a black record.
 
 Aria only reads your audio files; it never writes to or deletes them. Removing a folder from
 the library removes its tracks' rows from `library.db`, not the files. Favorites, playlist

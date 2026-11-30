@@ -37,8 +37,8 @@ pub(super) fn new_scheme(tr: &Localizer, s: &mut Settings) {
     let name = tr.tr_args("custom-new-name", &args).into_owned();
     let mine = UserScheme {
         name,
-        dark: Some(Palette::base(s, true).to_custom()),
-        light: Some(Palette::base(s, false).to_custom()),
+        dark: Some(Palette::for_theme(eframe::egui::Theme::Dark, s).to_custom()),
+        light: Some(Palette::for_theme(eframe::egui::Theme::Light, s).to_custom()),
     };
     s.user_schemes.push(mine);
     s.user_scheme = s.user_schemes.len() - 1;

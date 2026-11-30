@@ -260,10 +260,13 @@ impl Palette {
     }
 
     /// Palette for a theme with the user's per-mode accent override applied.
+    /// A scheme of the user's own has its own accent, so the override is left out.
     pub fn for_theme(theme: egui::Theme, s: &Settings) -> Self {
+        let own = s.scheme == Scheme::Custom && s.user_schemes.get(s.user_scheme).is_some();
+        let accent = |a: Option<aria_core::settings::Rgb>| if own { None } else { a };
         match theme {
-            egui::Theme::Dark => Self::base(s, true).with_accent(s.accent_dark),
-            egui::Theme::Light => Self::base(s, false).with_accent(s.accent_light),
+            egui::Theme::Dark => Self::base(s, true).with_accent(accent(s.accent_dark)),
+            egui::Theme::Light => Self::base(s, false).with_accent(accent(s.accent_light)),
         }
     }
 
@@ -308,6 +311,35 @@ pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
 mod tests {
     use super::*;
     use crate::ui::theme::visuals::visuals;
+
+    #[test]
+    fn a_scheme_of_ones_own_keeps_its_own_accent() {
+        use aria_core::settings::{Rgb, Settings, UserScheme};
+        let mut colours = Palette::of(Scheme::Teal, true).to_custom();
+        colours.accent = Rgb {
+            r: 255,
+            g: 0,
+            b: 128,
+        };
+        let mut s = Settings {
+            scheme: Scheme::Custom,
+            user_schemes: vec![UserScheme {
+                name: "Mine".to_owned(),
+                dark: Some(colours),
+                light: None,
+            }],
+            accent_dark: Some(Rgb { r: 1, g: 2, b: 3 }),
+            ..Settings::default()
+        };
+        let accent = |s: &Settings| Palette::for_theme(egui::Theme::Dark, s).accent;
+        assert_eq!(accent(&s), Color32::from_rgb(255, 0, 128));
+        s.scheme = Scheme::Teal;
+        assert_eq!(
+            accent(&s),
+            Color32::from_rgb(1, 2, 3),
+            "Teal keeps the override"
+        );
+    }
 
     #[test]
     fn text_contrast_meets_aa() {
