@@ -11,9 +11,10 @@ Checked with automated tests only: nobody has listened to it yet. See `docs/test
 
 ### Added
 
-- **Crossfade** (Settings, Playback, "Crossfade": off, or 1 to 12 seconds; off by default). Each track fades out under the next one, which fades in, with equal power, so the level stays about even through the change. The player shows the next track from where the fade begins. For your own music only: Spotify plays as Spotify does.
-  - It fades only when both tracks say how long they are, the track before lasts at least three fades and the next at least two; otherwise they join as before (gapless, or not). In exclusive mode, a next track at another sample rate joins as before too.
-  - Skipping, or playing another track, cuts straight to it, as before. A seek during the fade drops the rest of the track before.
+- **Crossfade** (Settings, Playback, "Crossfade": off, or 1 to 12 seconds; off by default). Each track fades out under the next one, which fades in, on equal-power curves, meant to keep the level about even through the change (not yet checked by ear). The player shows the next track from where the fade begins. For your own music only: Spotify plays as Spotify does.
+  - It fades only when the track before lasts at least three fades and the next at least two, and both say how long they are; otherwise they join as before (gapless, or not). A next track chosen too late in the track before also joins without a fade. In exclusive mode, a next track at another sample rate is meant to join as before (not yet tried on a real device).
+  - If the next track turns out shorter than it said, the track before still fades out whole.
+  - Skipping, or playing another track, cuts straight to it, as before. A seek, a change of output device or of exclusive mode during the fade drops the rest of the track before.
 
 ### Changed
 

@@ -589,6 +589,8 @@ impl Fading {
             match self.feed.read(format, scratch, &mut self.buffer) {
                 Ok(true) => {}
                 result => {
+                    // Its failure is not reported: the player has moved on to the next track,
+                    // and silence stands in for what is left of this one.
                     if let Err(error) = result {
                         tracing::debug!(%error, "the track fading out broke off");
                     }
@@ -614,6 +616,19 @@ impl Fading {
         self.buffer.drain(..used);
         self.done += (incoming.len() / channels) as u64;
         self.done >= self.frames
+    }
+
+    /// The rest of the fade with nothing under it, appended to `out`: the track before goes on
+    /// falling to silence as it would have, when the track after has stopped early.
+    fn finish(mut self, format: OutputFormat, scratch: &mut Vec<f32>, out: &mut Vec<f32>) {
+        let channels = u64::from(format.channels.max(1));
+        let left = self.frames.saturating_sub(self.done);
+        let Ok(len) = usize::try_from(left * channels) else {
+            return;
+        };
+        let start = out.len();
+        out.resize(start + len, 0.0);
+        self.mix(format, scratch, &mut out[start..]);
     }
 }
 
@@ -682,6 +697,9 @@ struct Worker {
     crossfade: Duration,
     /// The track before, while it fades out under the feed.
     fading: Option<Fading>,
+    /// The next track, opened for a fade that could not be: its join at the end uses it rather
+    /// than opening the file again.
+    prepared: Option<(TrackRequest, TrackDecoder)>,
     /// Whether exclusive outputs are asked for.
     exclusive: bool,
     playing: bool,
@@ -776,6 +794,7 @@ impl Worker {
             gapless: true,
             crossfade: Duration::ZERO,
             fading: None,
+            prepared: None,
             exclusive: false,
             playing: false,
             sink: None,
@@ -1105,6 +1124,7 @@ impl Worker {
     /// Let go of every track, and of the audio queued for them.
     fn drop_tracks(&mut self) {
         self.next = None;
+        self.prepared = None;
         self.waiting = None;
         self.feed = None;
         self.segments.clear();
@@ -1527,14 +1547,26 @@ impl Worker {
                 }
             }
             Ok(false) => {
-                // A next track shorter than its fade: the one before is cut off with it.
-                self.fading = None;
+                // The next track ran out within the fade (its length was wrong): the one before
+                // still falls to silence as it would have, then the next one ends.
+                if self.fading.is_some() {
+                    self.finish_fade(format);
+                    // The join cannot run the resampler on across the tail just added.
+                    self.close_feed();
+                }
                 self.end_of_file();
             }
             Err(error) => {
-                self.fading = None;
+                self.finish_fade(format);
                 self.feed_failed(&error);
             }
+        }
+    }
+
+    /// Plays out the rest of a fade under silence.
+    fn finish_fade(&mut self, format: OutputFormat) {
+        if let Some(fading) = self.fading.take() {
+            fading.finish(format, &mut self.mixed, &mut self.pending);
         }
     }
 
@@ -1571,13 +1603,25 @@ impl Worker {
         if left > fade {
             return;
         }
-        // Whatever happens now, this track is not looked at again.
-        feed.no_crossfade = true;
+        if left.saturating_mul(4) < fade {
+            // Too late for a fade worth hearing (the next track came near the end): a join.
+            feed.no_crossfade = true;
+            return;
+        }
         let Some(track) = self.next.clone() else {
             return;
         };
-        // A track that cannot be opened is reported by the join at the end, as without a fade.
+        if self
+            .prepared
+            .as_ref()
+            .is_some_and(|(refused, _)| refused.path == track.path)
+        {
+            // Already found unfit; another next track may still fade.
+            return;
+        }
         let Ok(decoder) = TrackDecoder::open(&track.path) else {
+            // Reported by the join at the end, as without a fade.
+            feed.no_crossfade = true;
             return;
         };
         let next_rate = decoder.info().sample_rate;
@@ -1586,9 +1630,11 @@ impl Worker {
             .total_frames
             .is_some_and(|total| total >= scale(millis, next_rate, 1_000).saturating_mul(2));
         if !long_enough || !self.output_fits(decoder.info()) {
+            self.prepared = Some((track, decoder));
             return;
         }
         self.next = None;
+        self.prepared = None;
         let index = self.queued_index();
         if let Some(segment) = self.segments.back_mut() {
             segment.end_index = Some(index);
@@ -1608,7 +1654,11 @@ impl Worker {
         let Some(track) = next else {
             return self.close_feed();
         };
-        match TrackDecoder::open(&track.path) {
+        let opened = match self.prepared.take() {
+            Some((prepared, decoder)) if prepared.path == track.path => Ok(decoder),
+            _ => TrackDecoder::open(&track.path),
+        };
+        match opened {
             Ok(decoder) => self.join(track, decoder),
             Err(error) => {
                 tracing::debug!(token = track.token, %error, "next track failed");

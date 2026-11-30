@@ -564,6 +564,90 @@ fn a_track_too_short_for_the_crossfade_joins_without_one() {
 }
 
 #[test]
+fn the_clock_moves_to_the_next_track_as_the_fade_begins() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = two_tones(dir.path(), 4);
+    let rig = Rig::new(STEREO_44K);
+    rig.send(SetCrossfade(Duration::from_secs(1)));
+    rig.send(load(a));
+    rig.send(SetNext(Some(b)));
+    rig.hold(1);
+    rig.resume();
+    let output = rig.output(0);
+
+    // 3.2 s heard: the fade began about 0.2 s ago.
+    let mut audio = Vec::new();
+    let deadline = Instant::now() + DEADLINE;
+    while audible_frames(&audio) < SECOND * 32 / 10 {
+        assert!(Instant::now() < deadline, "the audio never came");
+        audio.extend(output.pull(CHUNK_FRAMES.min(SECOND * 32 / 10 - audible_frames(&audio))));
+        thread::sleep(Duration::from_micros(200));
+    }
+    wait_until("the next track on the clock", || {
+        let reading = rig.read();
+        reading.token == 2 && reading.position_ms >= 100
+    });
+    let position = rig.read().position_ms;
+    assert!(position < 400, "{position} ms into the next track");
+}
+
+#[test]
+fn a_next_track_shorter_than_two_fades_joins_without_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
+    write_tone_wav(&a, 44_100, 2, 4 * SECOND as u64, 440.0).unwrap();
+    write_tone_wav(&b, 44_100, 2, SECOND as u64 * 3 / 2, 330.0).unwrap();
+    let request = |token, path: &PathBuf| TrackRequest {
+        token,
+        path: path.clone(),
+        gain: 1.0,
+    };
+    let rig = Rig::new(STEREO_44K);
+    rig.send(SetCrossfade(Duration::from_secs(1)));
+
+    rig.send(load(request(1, &a)));
+    rig.send(SetNext(Some(request(2, &b))));
+    let (audio, _) = rig.pull_to_stop(&rig.output(0));
+
+    assert_near(audible_frames(&audio), SECOND * 11 / 2);
+}
+
+#[test]
+fn a_next_track_that_ends_early_lets_the_one_before_fade_out() {
+    // The next track says it is 4 s long but holds 0.5 s: the one before still fades out whole
+    // rather than stopping where the next one ran out.
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.wav");
+    write_tone_wav(&a, 44_100, 2, 4 * SECOND as u64, 440.0).unwrap();
+    let b = dir.path().join("b.wav");
+    write_tone_wav(&b, 44_100, 2, 4 * SECOND as u64, 330.0).unwrap();
+    let mut bytes = fs::read(&b).unwrap();
+    bytes.truncate(44 + SECOND / 2 * 4);
+    fs::write(&b, bytes).unwrap();
+    let request = |token, path: &PathBuf| TrackRequest {
+        token,
+        path: path.clone(),
+        gain: 1.0,
+    };
+    let rig = Rig::new(STEREO_44K);
+    rig.send(SetCrossfade(Duration::from_secs(1)));
+
+    rig.send(load(request(1, &a)));
+    rig.send(SetNext(Some(request(2, &b))));
+    let (audio, _) = rig.pull_to_stop(&rig.output(0));
+
+    // Four seconds of the one before, faded out at its end, whatever the next one held.
+    assert!(
+        audible_frames(&audio) >= 4 * SECOND - SECOND / 50,
+        "{}",
+        audible_frames(&audio)
+    );
+    let last = trimmed(&audio);
+    let tail = power(&last[last.len() - 2_000..]);
+    assert!(tail < 0.01, "it faded rather than stopping: {tail}");
+}
+
+#[test]
 fn crossfade_off_joins_without_a_gap_as_before() {
     let rig = Rig::new(STEREO_44K);
     rig.send(SetCrossfade(Duration::from_secs(1)));
