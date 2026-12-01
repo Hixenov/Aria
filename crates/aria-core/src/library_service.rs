@@ -81,6 +81,22 @@ pub const PLAYLIST_IMPORT_EMPTY: &str = "playlist-import-empty";
 pub const PLAYLIST_EXPORTED: &str = "playlist-exported";
 /// A playlist file could not be read or written.
 pub const PLAYLIST_FILE_FAILED: &str = "playlist-file-failed";
+
+/// The largest playlist file read: a list of paths, so even a very long one is far smaller.
+const PLAYLIST_FILE_MAX: u64 = 16 * 1024 * 1024;
+
+/// The file at `path`, refused when it is larger than `max` bytes, without reading more.
+fn read_capped(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(max.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max {
+        return Err(std::io::Error::other("the file is too large"));
+    }
+    Ok(bytes)
+}
 /// A folder inside a folder of the library was refused.
 const FOLDER_NESTED: Notice = Notice {
     level: NoticeLevel::Warning,
@@ -542,7 +558,7 @@ impl Service {
                     .and_then(|stem| playlist_name(&stem).map(str::to_owned))
                     .unwrap_or_else(|| "Playlist".to_owned());
                 let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
-                let notice = match std::fs::read(&file) {
+                let notice = match read_capped(&file, PLAYLIST_FILE_MAX) {
                     Err(error) => {
                         tracing::warn!(%error, "the playlist file could not be read");
                         Notice::new(NoticeLevel::Error, PLAYLIST_FILE_FAILED)
@@ -988,6 +1004,26 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn a_playlist_file_too_large_is_refused_unread() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("big.m3u");
+        std::fs::write(
+            &file,
+            "a.mp3
+b.mp3
+",
+        )
+        .unwrap();
+        assert_eq!(
+            read_capped(&file, 64).unwrap(),
+            b"a.mp3
+b.mp3
+"
+        );
+        assert!(read_capped(&file, 5).is_err());
+    }
 
     /// Upper bound for every wait. A whole scan fits many times over, even on a loaded machine.
     const WAIT: Duration = Duration::from_secs(60);

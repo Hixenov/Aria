@@ -5,6 +5,30 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01 (hardening)
+
+The first release of Phase 6 (the way to 1.0): a security and robustness pass over everything Aria reads from outside, its files, the network and other programs on the computer. Checked with automated tests only. See `docs/testing/0.6.0-manual-check.md`.
+
+### Security
+
+- **Lyrics can no longer exhaust memory.** A lyrics text that shows one line at thousands of times (in a `.lrc` file, a track's tags, or an entry anyone can publish on LRCLIB) could make Aria allocate until it was killed. A line is now shown at no more than 64 times, and lyrics hold at most 5,000 lines and 2 MiB of text; a text full of `<` no longer takes seconds to read.
+- **A broken audio file can no longer stop playback.** A panic inside a demuxer or codec, which a damaged or crafted file can trigger, ended Aria's audio thread until a restart. It now counts as a track that cannot be played, and the next one plays.
+- **The Spotify player page's key no longer shows on a command line.** Aria gave Edge or Chrome the page's address, key included, as an argument, which other users of the same computer can read on Linux and macOS. The browser is now given a small start page, written in the player's own profile and readable only by you, which leads it on.
+- **Other users can no longer call the running Aria** on Linux and macOS: its single-instance socket answers only callers running as the user who owns Aria's data folder. A caller that connects and says nothing no longer holds up "Open with" for everyone after it (on every system).
+- **Local connections that trickle in are let go.** The Spotify sign-in callback and the player page give a request 3 seconds to arrive; a sender dribbling bytes could hold sign-in up for hours.
+- **A restored library backup is trusted less.** A backup holding triggers or views is refused, artwork ids that are not hashes are ignored (they became part of a file's path), and SQLite's `trusted_schema` is off.
+- Overflow on absurd numbers from outside: a Spotify token's lifetime is not believed past a day, and an MP4 file's atom sizes are added with checks.
+- An imported playlist file larger than 16 MiB is refused without reading it.
+- File paths (which name your user folder) are no longer written in warnings and errors in the log, only at debug level, as PRIVACY.md says.
+
+### Added
+
+- Tests that feed thousands of broken versions of real input to every parser of outside data (lyrics, playlists, lyric files in any encoding, checksum lists, release tags, Winamp skins, `settings.toml`): none may panic, and what comes out stays in range.
+
+### Changed
+
+- Version 0.6.0.
+
 ## [0.5.9] - 2026-11-30 (Winamp skin colours)
 
 Checked with automated tests only: no real skin has been imported by hand yet. See `docs/testing/0.5.9-manual-check.md`.

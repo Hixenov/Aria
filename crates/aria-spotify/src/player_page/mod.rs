@@ -35,6 +35,8 @@ const WAIT_FOR: Duration = Duration::from_secs(20);
 /// How long a token request waits for the Spotify thread.
 const TOKEN_WAIT: Duration = Duration::from_secs(10);
 const MAX_CONNECTIONS: usize = 8;
+/// The longest one request may take to arrive: a sender trickling bytes is let go.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(50);
 const THREAD_NAME: &str = "aria-spotify-page";
 
@@ -231,12 +233,16 @@ struct Request {
 fn read_request(stream: &mut TcpStream) -> Result<Request, u16> {
     let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
+    let deadline = Instant::now() + REQUEST_DEADLINE;
     let head_end = loop {
         if let Some(at) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
             break at;
         }
         if buffer.len() >= MAX_REQUEST {
             return Err(413);
+        }
+        if Instant::now() >= deadline {
+            return Err(408);
         }
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => return Err(400),
@@ -262,6 +268,9 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, u16> {
     }
     let mut body = buffer[head_end + 4..].to_vec();
     while body.len() < length {
+        if Instant::now() >= deadline {
+            return Err(408);
+        }
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => return Err(400),
             Ok(n) => body.extend_from_slice(&chunk[..n]),
@@ -420,6 +429,7 @@ fn reason(status: u16) -> &'static str {
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        408 => "Request Timeout",
         413 => "Payload Too Large",
         _ => "Service Unavailable",
     }

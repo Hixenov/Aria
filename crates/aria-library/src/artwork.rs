@@ -98,6 +98,16 @@ impl ArtworkCache {
     }
 }
 
+/// `text` as an artwork id, if it is one: 32 lowercase hex digits, as [`id_of`] makes them. A
+/// library restored from a backup may hold anything, and an id becomes part of a file's path.
+pub(crate) fn artwork_id(text: &str) -> Option<ArtworkId> {
+    (text.len() == 32
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    .then(|| ArtworkId(Arc::from(text)))
+}
+
 fn id_of(bytes: &[u8]) -> ArtworkId {
     let digest = Sha256::digest(bytes);
     let mut hex = String::with_capacity(32);
@@ -205,4 +215,27 @@ pub fn find_folder_image(dir: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod id_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_hash_is_an_artwork_id() {
+        let hash = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            artwork_id(hash).map(|id| id.0.to_string()),
+            Some(hash.to_owned())
+        );
+        for bad in [
+            "../../secret",
+            "0123456789ABCDEF0123456789ABCDEF",
+            "abc",
+            "",
+            &format!("{hash}0"),
+        ] {
+            assert!(artwork_id(bad).is_none(), "{bad}");
+        }
+    }
 }

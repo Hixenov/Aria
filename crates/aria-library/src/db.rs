@@ -204,6 +204,8 @@ impl Library {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        // Functions with side effects are not run from inside the schema (a restored file).
+        conn.pragma_update(None, "trusted_schema", false)?;
         migrate(&mut conn)?;
         tracing::debug!(db = %db.display(), "library database opened");
         Ok(Opened {
@@ -259,7 +261,15 @@ impl Library {
                 |row| row.get(0),
             )
             .map_err(|_| LibraryError::NotALibrary)?;
-        if tracks == 1 {
+        // Aria's own schema has neither: a trigger or a view would run inside Aria's writes.
+        let foreign: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| LibraryError::NotALibrary)?;
+        if tracks == 1 && foreign == 0 {
             Ok(())
         } else {
             Err(LibraryError::NotALibrary)

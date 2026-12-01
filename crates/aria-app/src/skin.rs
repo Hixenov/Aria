@@ -471,6 +471,47 @@ mod tests {
     }
 
     #[test]
+    fn broken_skins_never_panic() {
+        let sample = zip(&[
+            ("Skin/pledit.txt", PLEDIT, true),
+            (
+                "viscolor.txt",
+                "0,0,0
+24,33,41
+",
+                false,
+            ),
+        ]);
+        let mut seed: u64 = 0x5eed_0006;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..4_000 {
+            let mut bytes = sample.clone();
+            for _ in 0..=next() % 6 {
+                let len = bytes.len().max(1) as u64;
+                let at = (next() % len) as usize;
+                match next() % 4 {
+                    0 => bytes.truncate(at),
+                    1 if at < bytes.len() => bytes[at] = next() as u8,
+                    2 => bytes
+                        .splice(at.min(bytes.len())..at.min(bytes.len()), [0xff; 4])
+                        .for_each(drop),
+                    _ => bytes
+                        .splice(at.min(bytes.len())..at.min(bytes.len()), [0; 4])
+                        .for_each(drop),
+                }
+            }
+            if let Ok(skin) = read_bytes(&bytes) {
+                let _ = scheme(&skin, String::new());
+            }
+        }
+    }
+
+    #[test]
     fn every_grey_skin_reads_well() {
         for bg in (0..=255).step_by(5) {
             for text in [0x76, 0x80, bg as u8, 255 - bg as u8] {

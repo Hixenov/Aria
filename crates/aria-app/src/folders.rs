@@ -70,7 +70,8 @@ impl FolderOpener {
                 let opened = match open(&dir) {
                     Ok(()) => true,
                     Err(err) => {
-                        tracing::warn!(%err, dir = %dir.display(), "could not open the folder");
+                        tracing::debug!(dir = %dir.display(), "the folder that could not be opened");
+                        tracing::warn!(err = %err.kind(), "could not open the folder");
                         false
                     }
                 };

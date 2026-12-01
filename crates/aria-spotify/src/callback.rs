@@ -11,6 +11,8 @@ use crate::{Secret, SpotifyError};
 const POLL: Duration = Duration::from_millis(50);
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_REQUEST: usize = 8 * 1024;
+/// The longest one request may take to arrive: a sender trickling bytes is let go.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(3);
 
 /// A listener on `127.0.0.1` for the sign-in redirect. It never listens on other interfaces.
 pub struct Callback {
@@ -150,7 +152,11 @@ fn answer(
 fn read_head(stream: &mut TcpStream) -> Option<String> {
     let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
+    let deadline = Instant::now() + REQUEST_DEADLINE;
     while buffer.len() < MAX_REQUEST && !buffer.windows(4).any(|w| w == b"\r\n\r\n") {
+        if Instant::now() >= deadline {
+            return None;
+        }
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => buffer.extend_from_slice(&chunk[..n]),
@@ -194,6 +200,34 @@ mod tests {
 
     fn wait(callback: Callback, timeout: Duration) -> Result<Secret, SpotifyError> {
         callback.wait("good", timeout, &AtomicBool::new(false), PAGE, "<p>no</p>")
+    }
+
+    #[test]
+    fn a_slow_sender_does_not_hold_up_the_sign_in() {
+        let callback = Callback::bind(0).unwrap();
+        let port = callback.port();
+        // A byte every half second, for up to 20 s: never a whole request.
+        let slow = thread::spawn(move || {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            for _ in 0..40 {
+                if stream.write_all(b"G").is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
+        });
+        thread::sleep(Duration::from_millis(100));
+        let browser = browse_all(port, &["/callback?state=good&code=abc"]);
+        let start = Instant::now();
+        let got = wait(callback, Duration::from_secs(30));
+        assert_eq!(got.unwrap().expose(), "abc");
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "{:?}",
+            start.elapsed()
+        );
+        browser.join().unwrap();
+        slow.join().unwrap();
     }
 
     #[test]

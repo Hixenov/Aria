@@ -9,6 +9,8 @@ use crate::{CLIENT_ID, Endpoints, Pkce, Secret, SpotifyError};
 
 /// The access token is treated as expired this long before Spotify says it is.
 const EARLY: Duration = Duration::from_secs(60);
+/// The longest lifetime of a token believed: Spotify's last an hour.
+const LONGEST_LIFETIME_SECS: u64 = 24 * 3600;
 
 /// The tokens of a signed-in session. `Debug` prints `***` for both tokens.
 #[derive(Clone, Debug)]
@@ -110,7 +112,9 @@ fn request(
                     return Err(SpotifyError::BadAnswer("no refresh token".to_owned()));
                 }
             };
-            let lifetime = Duration::from_secs(parsed.expires_in).saturating_sub(EARLY);
+            // Spotify's tokens last an hour; a lifetime past a day is not believed.
+            let lifetime = Duration::from_secs(parsed.expires_in.min(LONGEST_LIFETIME_SECS))
+                .saturating_sub(EARLY);
             Ok(Tokens {
                 access: Secret::new(parsed.access_token),
                 refresh,
@@ -202,6 +206,30 @@ mod tests {
         let form = form_of(&fake.requests()[0].body);
         assert!(form.contains(&("grant_type".to_owned(), "refresh_token".to_owned())));
         assert!(form.contains(&("refresh_token".to_owned(), "old-refresh".to_owned())));
+    }
+
+    #[test]
+    fn an_absurd_token_lifetime_is_not_believed() {
+        let fake = FakeSpotify::start();
+        fake.reply(
+            "POST",
+            "/api/token",
+            Reply::json(
+                200,
+                r#"{"access_token":"a","refresh_token":"r","expires_in":18446744073709551615}"#,
+            ),
+        );
+        let tokens = refresh(
+            &Http::new(),
+            &fake.endpoints(),
+            &Secret::new("r".to_owned()),
+        )
+        .unwrap();
+        let left = tokens.expires_at.saturating_duration_since(Instant::now());
+        assert!(
+            left <= Duration::from_secs(LONGEST_LIFETIME_SECS),
+            "{left:?}"
+        );
     }
 
     #[test]

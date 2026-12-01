@@ -121,6 +121,7 @@ impl Library {
                     codec: strings.get(&codec),
                     artwork: r
                         .get::<_, Option<String>>(15)?
+                        .filter(|h| crate::artwork::artwork_id(h).is_some())
                         .map(|h| ArtworkId(strings.get(&h))),
                     added_at: r.get(16)?,
                 });

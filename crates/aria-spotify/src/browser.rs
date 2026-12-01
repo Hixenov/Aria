@@ -143,6 +143,54 @@ pub trait Launcher: Send {
     fn launch(&mut self, url: &str, profile: &Path) -> io::Result<Launched>;
 }
 
+/// The file in the profile that leads the browser on to the player page.
+const START_PAGE: &str = "aria-start.html";
+
+/// Writes, in `profile`, a page that only this user can read and that sends the browser on to
+/// `url`. The browser is given this page's path instead of `url`, so the key in `url` never
+/// shows on a command line, which other users of the computer can read on Linux and macOS.
+pub fn start_page(profile: &Path, url: &str) -> io::Result<PathBuf> {
+    std::fs::create_dir_all(profile)?;
+    let path = profile.join(START_PAGE);
+    let escaped: String = url
+        .chars()
+        .map(|c| match c {
+            '&' => "&amp;".to_owned(),
+            '"' => "&quot;".to_owned(),
+            '<' => "&lt;".to_owned(),
+            '>' => "&gt;".to_owned(),
+            other => other.to_string(),
+        })
+        .collect();
+    let page = format!(
+        "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
+         <meta http-equiv=\"refresh\" content=\"0;url={escaped}\"><title>Aria</title>"
+    );
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path)?;
+    // A page left from before may have been made with wider permissions.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::io::Write::write_all(&mut file, page.as_bytes())?;
+    Ok(path)
+}
+
+/// The `file:` address of `path`.
+pub fn start_url(path: &Path) -> io::Result<String> {
+    url::Url::from_file_path(path)
+        .map(String::from)
+        .map_err(|()| io::Error::other("the start page has no file address"))
+}
+
 /// The real browsers on this system.
 pub struct SystemLauncher;
 
@@ -152,11 +200,13 @@ impl Launcher for SystemLauncher {
             path.is_file()
         });
         let Some(browser) = found else {
-            open::that(format!("{url}?tab=1"))?;
+            let start = start_page(profile, &format!("{url}?tab=1"))?;
+            open::that(start_url(&start)?)?;
             return Ok(Launched::Tab);
         };
+        let start = start_url(&start_page(profile, url)?)?;
         let child = Command::new(browser)
-            .args(chromium_args(profile, url))
+            .args(chromium_args(profile, &start))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -258,6 +308,31 @@ mod tests {
         let (chrome, stable) = (at("/b", "google-chrome"), at("/a", "google-chrome-stable"));
         let found = find(Os::Linux, &vars, &[&chrome, &stable]);
         assert_eq!(found, Some(PathBuf::from(&chrome)));
+    }
+
+    #[test]
+    fn the_key_goes_through_a_page_only_this_user_can_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "http://127.0.0.1:5/p/s3cret-key/";
+        let start = start_page(dir.path(), url).unwrap();
+        assert!(start.starts_with(dir.path()));
+        let page = std::fs::read_to_string(&start).unwrap();
+        assert!(
+            page.contains(r#"content="0;url=http://127.0.0.1:5/p/s3cret-key/""#),
+            "{page}"
+        );
+        let link = start_url(&start).unwrap();
+        assert!(link.starts_with("file:///"), "{link}");
+        assert!(
+            !link.contains("s3cret"),
+            "the key is not on the command line"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&start).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "{mode:o}");
+        }
     }
 
     #[test]

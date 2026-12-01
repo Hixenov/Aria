@@ -569,6 +569,26 @@ fn a_backup_holds_the_library_and_checks_out() {
 }
 
 #[test]
+fn a_backup_holding_triggers_or_views_fails_the_check() {
+    let env = Env::new();
+    let library = env.open().library;
+    for (name, sql) in [
+        (
+            "trigger.db",
+            "CREATE TRIGGER sneaky AFTER INSERT ON folders BEGIN SELECT 1; END;",
+        ),
+        ("view.db", "CREATE VIEW sneaky AS SELECT 1;"),
+    ] {
+        let backup = env.dir.path().join(name);
+        ok(library.back_up(&backup));
+        let conn = ok(rusqlite::Connection::open(&backup));
+        ok(conn.execute_batch(sql));
+        drop(conn);
+        assert!(Library::check_backup(&backup).is_err(), "{name} was taken");
+    }
+}
+
+#[test]
 fn a_file_that_is_not_a_library_fails_the_check() {
     let env = Env::new();
     let junk = env.dir.path().join("junk.db");

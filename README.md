@@ -18,7 +18,7 @@ Aria never decodes Spotify audio itself: Spotify support means your Spotify libr
 control of your Spotify devices, and playback in Spotify's own Web Playback SDK in a browser
 window Aria opens, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
 
-## Status: version 0.5.9
+## Status: version 0.6.0
 
 Every feature below is checked by automated tests on Windows, macOS and Linux in CI. Many have
 not yet been tried by hand on a real desktop; the checks still to do are in
@@ -159,7 +159,7 @@ cargo build --release --locked -p aria-app
 ISCC.exe /DAppVersion=<version> packaging\windows\aria.iss
 ```
 
-It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.5.9). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.6.0). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
 
 The macOS and Linux files of a release are built by `.github/workflows/release.yml` when the release is published.
 

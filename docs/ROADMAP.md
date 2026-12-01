@@ -46,3 +46,4 @@ Aria opens, the one route Spotify allows for other apps.
    0.5.9 (their colours only, not their pictures).
 6. **Production release.** Full testing, performance profiling, security and dependency
    audits, cross-platform builds and installers, documentation, and the 1.0 release.
+   0.6.0 is the security and robustness pass over every input from outside.

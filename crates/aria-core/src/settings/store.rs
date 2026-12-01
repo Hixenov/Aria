@@ -91,7 +91,8 @@ impl SettingsStore {
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return defaults(None, true),
             Err(e) => {
-                tracing::error!(path = %self.path.display(), error = %e, "cannot read settings file; settings are read-only");
+                tracing::debug!(path = %self.path.display(), "the settings file that cannot be read");
+                tracing::error!(error = %e.kind(), "cannot read settings file; settings are read-only");
                 return defaults(Some(READ_ONLY), false);
             }
         };
@@ -102,7 +103,8 @@ impl SettingsStore {
                 writable: true,
             },
             Err(e) => {
-                tracing::warn!(path = %self.path.display(), error = %e, "settings file is unusable; backing it up");
+                tracing::debug!(path = %self.path.display(), "the unusable settings file");
+                tracing::warn!(error = %e, "settings file is unusable; backing it up");
                 if self.back_up(ops) {
                     defaults(Some(RECOVERED), true)
                 } else {
@@ -147,11 +149,12 @@ impl SettingsStore {
         let Err(e) = (ops.rename)(&self.path, &dest) else {
             return true;
         };
-        tracing::warn!(from = %self.path.display(), to = %dest.display(), error = %e, "cannot move corrupt settings aside; copying them");
+        tracing::debug!(from = %self.path.display(), to = %dest.display(), "moving corrupt settings aside");
+        tracing::warn!(error = %e.kind(), "cannot move corrupt settings aside; copying them");
         match (ops.copy)(&self.path, &dest) {
             Ok(_) => true,
             Err(e) => {
-                tracing::error!(from = %self.path.display(), to = %dest.display(), error = %e, "cannot back up corrupt settings; settings are read-only");
+                tracing::error!(error = %e.kind(), "cannot back up corrupt settings; settings are read-only");
                 // A partial copy is not a backup.
                 let _ = fs::remove_file(&dest);
                 false

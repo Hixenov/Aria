@@ -86,7 +86,9 @@ fn main() -> anyhow::Result<()> {
     let paths = match paths {
         Ok(paths) => Some(paths),
         Err(err) => {
-            tracing::error!(%err, "Aria's folders are unavailable; settings are read-only");
+            // The error names the folder, and so the user: the whole of it at debug only.
+            tracing::debug!(%err, "the folders' error");
+            tracing::error!("Aria's folders are unavailable; settings are read-only");
             push_once(&mut notices, READ_ONLY);
             None
         }

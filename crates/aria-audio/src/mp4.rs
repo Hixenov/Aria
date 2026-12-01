@@ -62,7 +62,7 @@ fn edit_to_trim(
 fn find_moov(file: &mut File) -> Option<Vec<u8>> {
     let file_len = file.metadata().ok()?.len();
     let mut pos = 0u64;
-    while pos + 8 <= file_len {
+    while pos.checked_add(8).is_some_and(|end| end <= file_len) {
         file.seek(SeekFrom::Start(pos)).ok()?;
         let mut head = [0u8; 16];
         file.read_exact(&mut head[..8]).ok()?;

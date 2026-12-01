@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -32,6 +32,9 @@ const SHOW: &str = "show";
 const OPEN: &str = "open ";
 /// The most a request may hold, so a stray writer cannot fill memory.
 const MAX_REQUEST: u64 = 4 * 1024 * 1024;
+/// The most callers answered at once: each has a thread of its own, so a caller that never
+/// finishes holds up only itself, and a crowd of them cannot start threads without end.
+const MAX_CALLERS: usize = 8;
 /// How long a second copy keeps trying to reach the first, which may still be starting.
 pub const REACH_WAIT: Duration = Duration::from_secs(2);
 
@@ -126,7 +129,7 @@ fn claim_with(data_dir: &Path, ask: Option<(Duration, &[PathBuf])>) -> io::Resul
             let wakes = Arc::new(Wakes::default());
             // Without the pipe this copy still holds the folder; a second copy then only finds
             // that it cannot reach it.
-            if let Err(error) = listen(&name, Arc::clone(&wakes)) {
+            if let Err(error) = listen(&name, data_dir, Arc::clone(&wakes)) {
                 tracing::warn!(%error, "another copy of Aria will not be able to show this one");
             }
             Ok(Claim::First(Instance { _lock: lock, wakes }))
@@ -140,7 +143,8 @@ fn claim_with(data_dir: &Path, ask: Option<(Duration, &[PathBuf])>) -> io::Resul
 
 /// Answers other copies on the pipe named `name`, on a thread of its own that lasts as long
 /// as the process.
-fn listen(name: &str, wakes: Arc<Wakes>) -> io::Result<()> {
+fn listen(name: &str, data_dir: &Path, wakes: Arc<Wakes>) -> io::Result<()> {
+    let owner = folder_owner(data_dir);
     // This copy holds the lock, so a name left behind by a copy that died is stale.
     let listener = ListenerOptions::new()
         .name(ns_name(name)?)
@@ -149,18 +153,28 @@ fn listen(name: &str, wakes: Arc<Wakes>) -> io::Result<()> {
     thread::Builder::new()
         .name("aria-instance".into())
         .spawn(move || {
+            let callers = Arc::new(AtomicUsize::new(0));
             for connection in listener.incoming() {
                 match connection {
                     Ok(stream) => {
-                        if let Some(paths) = read_request(stream) {
-                            if !paths.is_empty() {
-                                wakes
-                                    .opened
-                                    .lock()
-                                    .unwrap_or_else(PoisonError::into_inner)
-                                    .extend(paths);
-                            }
-                            wakes.wake();
+                        if !from_this_user(&stream, &owner) {
+                            tracing::warn!("refused a call on the instance pipe from another user");
+                            continue;
+                        }
+                        if callers.fetch_add(1, Ordering::SeqCst) >= MAX_CALLERS {
+                            callers.fetch_sub(1, Ordering::SeqCst);
+                            tracing::debug!("too many callers on the instance pipe");
+                            continue;
+                        }
+                        let (wakes, callers) = (Arc::clone(&wakes), Arc::clone(&callers));
+                        let spawned = thread::Builder::new()
+                            .name("aria-instance-call".into())
+                            .spawn(move || {
+                                answer(stream, &wakes);
+                                callers.fetch_sub(1, Ordering::SeqCst);
+                            });
+                        if let Err(error) = spawned {
+                            tracing::debug!(%error, "a call on the instance pipe was not answered");
                         }
                     }
                     Err(error) => {
@@ -172,6 +186,47 @@ fn listen(name: &str, wakes: Arc<Wakes>) -> io::Result<()> {
             }
         })?;
     Ok(())
+}
+
+/// Takes one caller's request: the paths it asks to open, and a wake for the window.
+fn answer(stream: Stream, wakes: &Wakes) {
+    if let Some(paths) = read_request(stream) {
+        if !paths.is_empty() {
+            wakes
+                .opened
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(paths);
+        }
+        wakes.wake();
+    }
+}
+
+/// Whether the caller on `stream` runs as the user who owns the data folder. On Linux the pipe
+/// is an abstract socket, which any user on the computer can reach. On Windows a named pipe is
+/// reachable only from this computer, and the request can do no more than another copy of Aria
+/// started by the same user could, so it is taken.
+#[cfg(unix)]
+fn from_this_user(stream: &Stream, owner: &Option<u32>) -> bool {
+    let peer = stream.peer_creds().ok().and_then(|creds| creds.euid());
+    matches!((peer, owner), (Some(peer), Some(owner)) if peer == *owner)
+}
+
+#[cfg(not(unix))]
+fn from_this_user(_stream: &Stream, _owner: &Option<u32>) -> bool {
+    true
+}
+
+/// The user who owns `data_dir`: the one Aria runs as.
+#[cfg(unix)]
+fn folder_owner(data_dir: &Path) -> Option<u32> {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::metadata(data_dir).ok().map(|meta| meta.uid())
+}
+
+#[cfg(not(unix))]
+fn folder_owner(_data_dir: &Path) -> Option<u32> {
+    None
 }
 
 /// What came over `stream`: the paths to open, if it asks to show the window, which it does on
@@ -329,6 +384,22 @@ mod tests {
         drop(instance);
         let third = claim_quietly(dir.path()).unwrap();
         assert!(matches!(third, Claim::First(_)), "the folder is free again");
+    }
+
+    #[test]
+    fn a_caller_that_says_nothing_does_not_hold_up_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let instance = first(dir.path());
+        let name = pipe_name_text(dir.path());
+        let _silent = ns_name(&name).and_then(Stream::connect).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let path: PathBuf = "/music/after-the-silent-one.flac".into();
+        let second = claim_opening(dir.path(), REACH_WAIT, std::slice::from_ref(&path)).unwrap();
+        assert!(matches!(second, Claim::Running { reached: true }));
+        assert!(
+            wait_until(|| instance.take_opened() == [path.clone()]),
+            "the request after a silent caller was not taken"
+        );
     }
 
     #[test]

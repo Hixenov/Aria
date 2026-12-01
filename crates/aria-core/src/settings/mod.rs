@@ -1218,6 +1218,69 @@ mod tests {
     }
 
     #[test]
+    fn broken_settings_files_never_panic_and_come_out_in_range() {
+        let full = Settings {
+            user_schemes: vec![UserScheme {
+                name: "A".to_owned(),
+                dark: None,
+                light: None,
+            }],
+            user_vinyls: vec![UserVinyl {
+                name: "V".to_owned(),
+                style: VinylStyle::Picture,
+                colours: default_vinyl_colours(),
+                picture: Some("vinyl-1.png".to_owned()),
+            }],
+            background: Some("background-1.png".to_owned()),
+            ..Settings::default()
+        };
+        let sample = toml::to_string(&full).unwrap().into_bytes();
+        let mut seed: u64 = 0x5eed_0007;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        const TRICKY: &[u8] = b"[]=\"#.,-+9
+";
+        for _ in 0..3_000 {
+            let mut bytes = sample.clone();
+            for _ in 0..=next() % 5 {
+                let at = (next() % bytes.len().max(1) as u64) as usize;
+                match next() % 3 {
+                    0 => bytes.truncate(at),
+                    1 if at < bytes.len() => {
+                        bytes[at] = TRICKY[(next() % TRICKY.len() as u64) as usize]
+                    }
+                    _ => bytes
+                        .splice(
+                            at.min(bytes.len())..at.min(bytes.len()),
+                            *b"99999999999999999999",
+                        )
+                        .for_each(drop),
+                }
+            }
+            let Ok(settings) = toml::from_str::<Settings>(&String::from_utf8_lossy(&bytes)) else {
+                continue;
+            };
+            let s = settings.sanitized();
+            assert!((0.0..=1.0).contains(&s.volume));
+            assert!((UI_SCALE_MIN..=UI_SCALE_MAX).contains(&s.ui_scale));
+            assert!(s.crossfade_secs <= CROSSFADE_MAX_SECS);
+            assert!(s.user_schemes.len() <= USER_SCHEMES_MAX);
+            assert!(s.user_vinyls.len() <= USER_VINYLS_MAX);
+            for name in s
+                .background
+                .iter()
+                .chain(s.user_vinyls.iter().filter_map(|v| v.picture.as_ref()))
+            {
+                assert!(plain_file_name(name), "{name}");
+            }
+        }
+    }
+
+    #[test]
     fn the_crossfade_is_off_by_default_and_kept_in_range() {
         assert_eq!(Settings::default().crossfade_secs, 0);
         let read = |text: &str| toml::from_str::<Settings>(text).unwrap().sanitized();

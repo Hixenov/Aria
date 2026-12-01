@@ -3,6 +3,15 @@
 
 use crate::{Lyrics, SyncedLine};
 
+/// The most times one line is shown at: a text that repeats a line thousands of times (a
+/// broken or hostile file, or an entry on LRCLIB) must not grow without end.
+pub const MAX_TAGS_PER_LINE: usize = 64;
+/// The most lines kept, and the most text, in bytes, all lines hold together.
+pub const MAX_LINES: usize = 5_000;
+pub const MAX_TEXT: usize = 2 * 1024 * 1024;
+/// How far after `<` a word timing's `>` may be.
+const WORD_TAG_MAX: usize = 12;
+
 /// The lyrics in `text`, synced when at least one line has a time tag. Blank text is `None`.
 ///
 /// - A line may carry several tags (`[00:12.00][01:30.00]Chorus`) and is then shown at each.
@@ -17,6 +26,7 @@ pub fn parse(text: &str) -> Option<Lyrics> {
     let mut tagged: Vec<(u64, String)> = Vec::new();
     let mut before: Vec<String> = Vec::new();
     let mut plain: Vec<&str> = Vec::new();
+    let mut text_bytes = 0usize;
     for line in text.lines() {
         let line = line.trim_end_matches('\r');
         let (times, rest, meta) = tags(line);
@@ -39,6 +49,10 @@ pub fn parse(text: &str) -> Option<Lyrics> {
         }
         let words = strip_words(rest);
         for at in times {
+            if tagged.len() >= MAX_LINES || text_bytes + words.len() > MAX_TEXT {
+                break;
+            }
+            text_bytes += words.len();
             tagged.push((at, words.clone()));
         }
     }
@@ -82,6 +96,7 @@ fn tags(line: &str) -> (Vec<u64>, &str, Option<(&str, &str)>) {
         };
         let tag = &inner[..end];
         match time(tag) {
+            Some(_) if times.len() >= MAX_TAGS_PER_LINE => {}
             Some(ms) => times.push(ms),
             None if times.is_empty() => {
                 let meta = tag.split_once(':');
@@ -138,7 +153,9 @@ fn strip_words(line: &str) -> String {
     let mut rest = line;
     while let Some(start) = rest.find('<') {
         let after = &rest[start + 1..];
-        match after.find('>') {
+        // A word timing is short: looking further would make a line of `<` quadratic.
+        let close = after.bytes().take(WORD_TAG_MAX + 1).position(|b| b == b'>');
+        match close {
             Some(end) if time(&after[..end]).is_some() => {
                 out.push_str(&rest[..start]);
                 rest = &after[end + 1..];
@@ -162,6 +179,36 @@ pub fn current_line(lines: &[SyncedLine], position_ms: u64) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flood_of_tags_stays_small() {
+        // A line shown at 200 times keeps the first few dozen.
+        let lines = synced(&format!("{}x", "[0:01]".repeat(200)));
+        assert_eq!(lines.len(), MAX_TAGS_PER_LINE);
+        // Long lines shown many times are held to a total size.
+        let line = format!(
+            "{}{}
+",
+            "[0:02]".repeat(64),
+            "y".repeat(50_000)
+        );
+        let lines = synced(&line.repeat(20));
+        let total: usize = lines.iter().map(|l| l.text.len()).sum();
+        assert!(total <= MAX_TEXT, "{total}");
+        assert!(lines.len() <= MAX_LINES);
+    }
+
+    #[test]
+    fn many_open_brackets_are_quick() {
+        let start = std::time::Instant::now();
+        let text = strip_words(&"<".repeat(300_000));
+        assert_eq!(text.len(), 300_000);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+    }
 
     fn synced(text: &str) -> Vec<SyncedLine> {
         match parse(text) {

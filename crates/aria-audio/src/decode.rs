@@ -84,9 +84,20 @@ pub struct TrackDecoder {
     ended: bool,
 }
 
+/// Runs `f`, turning a panic in the demuxers or codecs (a damaged or hostile file can trip one)
+/// into an error, so that the engine thread lives on and the track is skipped as a broken one.
+fn guarded<T>(f: impl FnOnce() -> Result<T, AudioError>) -> Result<T, AudioError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .unwrap_or_else(|_| Err(AudioError::Decode("the decoder broke on this file".into())))
+}
+
 impl TrackDecoder {
     /// Open `path` and prepare to decode its first audio track.
     pub fn open(path: &Path) -> Result<Self, AudioError> {
+        guarded(|| Self::open_unguarded(path))
+    }
+
+    fn open_unguarded(path: &Path) -> Result<Self, AudioError> {
         tracing::debug!(path = %path.display(), "opening audio file");
         let file = File::open(path).map_err(|e| AudioError::Open(e.to_string()))?;
         let stream = MediaSourceStream::new(Box::new(file), Default::default());
@@ -203,7 +214,12 @@ impl TrackDecoder {
     /// A damaged packet is skipped; three in a row end the stream with an error. A file cut
     /// short ends cleanly.
     pub fn next_block(&mut self) -> Result<Option<&[f32]>, AudioError> {
-        if self.fill_block()? {
+        let filled = guarded(|| self.fill_block());
+        if filled.is_err() {
+            // Whatever broke stays broken: nothing more is read from this file.
+            self.ended = true;
+        }
+        if filled? {
             Ok(Some(&self.block))
         } else {
             Ok(None)
@@ -324,6 +340,10 @@ impl TrackDecoder {
     /// Decoding restarts a little before `frame`, and the audio up to it is dropped, so the
     /// result is `frame` unless the container can only land later.
     pub fn seek(&mut self, frame: u64) -> Result<u64, AudioError> {
+        guarded(|| self.seek_unguarded(frame))
+    }
+
+    fn seek_unguarded(&mut self, frame: u64) -> Result<u64, AudioError> {
         // The container counts from before any priming frames.
         let target = frame.saturating_add(self.lead_trim);
         let start = target.saturating_sub(SEEK_PREROLL_FRAMES);
@@ -423,4 +443,16 @@ pub fn decode_clip(
         sample_rate: rate,
         channels,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_in_a_decoder_is_an_error() {
+        let result: Result<(), AudioError> = guarded(|| panic!("a codec tripped"));
+        assert!(matches!(result, Err(AudioError::Decode(_))), "{result:?}");
+        assert!(matches!(guarded(|| Ok(7)), Ok(7)));
+    }
 }
