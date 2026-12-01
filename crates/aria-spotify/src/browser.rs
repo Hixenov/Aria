@@ -150,7 +150,15 @@ const START_PAGE: &str = "aria-start.html";
 /// `url`. The browser is given this page's path instead of `url`, so the key in `url` never
 /// shows on a command line, which other users of the computer can read on Linux and macOS.
 pub fn start_page(profile: &Path, url: &str) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(profile)?;
+    let mut folder = std::fs::DirBuilder::new();
+    folder.recursive(true);
+    // As Chromium makes its profile folder when it makes it itself: for this user only.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        folder.mode(0o700);
+    }
+    folder.create(profile)?;
     let path = profile.join(START_PAGE);
     let escaped: String = url
         .chars()
@@ -200,8 +208,9 @@ impl Launcher for SystemLauncher {
             path.is_file()
         });
         let Some(browser) = found else {
-            let start = start_page(profile, &format!("{url}?tab=1"))?;
-            open::that(start_url(&start)?)?;
+            // The default browser is given the address itself: a local file may open in another
+            // program, or not at all (a sandboxed browser cannot read Aria's cache folder).
+            open::that(format!("{url}?tab=1"))?;
             return Ok(Launched::Tab);
         };
         let start = start_url(&start_page(profile, url)?)?;

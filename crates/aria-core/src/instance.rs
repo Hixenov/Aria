@@ -35,6 +35,9 @@ const MAX_REQUEST: u64 = 4 * 1024 * 1024;
 /// The most callers answered at once: each has a thread of its own, so a caller that never
 /// finishes holds up only itself, and a crowd of them cannot start threads without end.
 const MAX_CALLERS: usize = 8;
+/// How long a caller may take to send its request, where the system allows a limit.
+#[cfg(unix)]
+const CALLER_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a second copy keeps trying to reach the first, which may still be starting.
 pub const REACH_WAIT: Duration = Duration::from_secs(2);
 
@@ -129,7 +132,7 @@ fn claim_with(data_dir: &Path, ask: Option<(Duration, &[PathBuf])>) -> io::Resul
             let wakes = Arc::new(Wakes::default());
             // Without the pipe this copy still holds the folder; a second copy then only finds
             // that it cannot reach it.
-            if let Err(error) = listen(&name, data_dir, Arc::clone(&wakes)) {
+            if let Err(error) = listen(&name, Arc::clone(&wakes)) {
                 tracing::warn!(%error, "another copy of Aria will not be able to show this one");
             }
             Ok(Claim::First(Instance { _lock: lock, wakes }))
@@ -143,8 +146,7 @@ fn claim_with(data_dir: &Path, ask: Option<(Duration, &[PathBuf])>) -> io::Resul
 
 /// Answers other copies on the pipe named `name`, on a thread of its own that lasts as long
 /// as the process.
-fn listen(name: &str, data_dir: &Path, wakes: Arc<Wakes>) -> io::Result<()> {
-    let owner = folder_owner(data_dir);
+fn listen(name: &str, wakes: Arc<Wakes>) -> io::Result<()> {
     // This copy holds the lock, so a name left behind by a copy that died is stale.
     let listener = ListenerOptions::new()
         .name(ns_name(name)?)
@@ -157,7 +159,7 @@ fn listen(name: &str, data_dir: &Path, wakes: Arc<Wakes>) -> io::Result<()> {
             for connection in listener.incoming() {
                 match connection {
                     Ok(stream) => {
-                        if !from_this_user(&stream, &owner) {
+                        if !same_user(&stream) {
                             tracing::warn!("refused a call on the instance pipe from another user");
                             continue;
                         }
@@ -190,6 +192,12 @@ fn listen(name: &str, data_dir: &Path, wakes: Arc<Wakes>) -> io::Result<()> {
 
 /// Takes one caller's request: the paths it asks to open, and a wake for the window.
 fn answer(stream: Stream, wakes: &Wakes) {
+    // A caller that says nothing is let go (named pipes on Windows have no such limit; there
+    // at most [`MAX_CALLERS`] of them are waited for at once).
+    #[cfg(unix)]
+    if let Err(error) = stream.set_recv_timeout(Some(CALLER_TIMEOUT)) {
+        tracing::debug!(%error, "no time limit for a caller on the instance pipe");
+    }
     if let Some(paths) = read_request(stream) {
         if !paths.is_empty() {
             wakes
@@ -202,31 +210,27 @@ fn answer(stream: Stream, wakes: &Wakes) {
     }
 }
 
-/// Whether the caller on `stream` runs as the user who owns the data folder. On Linux the pipe
-/// is an abstract socket, which any user on the computer can reach. On Windows a named pipe is
-/// reachable only from this computer, and the request can do no more than another copy of Aria
-/// started by the same user could, so it is taken.
+/// Whether the other end of `stream` runs as the same user as this copy of Aria. On Linux the
+/// pipe is an abstract socket, which any user on the computer can reach, or take first. On
+/// Windows a named pipe is reachable only from this computer, and a request can do no more than
+/// another copy of Aria started by the same user could, so it is taken.
 #[cfg(unix)]
-fn from_this_user(stream: &Stream, owner: &Option<u32>) -> bool {
+fn same_user(stream: &Stream) -> bool {
+    let me = rustix::process::geteuid().as_raw();
     let peer = stream.peer_creds().ok().and_then(|creds| creds.euid());
-    matches!((peer, owner), (Some(peer), Some(owner)) if peer == *owner)
+    if peer != Some(me) {
+        tracing::debug!(
+            ?peer,
+            me,
+            "the other end of the instance pipe is another user"
+        );
+    }
+    peer == Some(me)
 }
 
 #[cfg(not(unix))]
-fn from_this_user(_stream: &Stream, _owner: &Option<u32>) -> bool {
+fn same_user(_stream: &Stream) -> bool {
     true
-}
-
-/// The user who owns `data_dir`: the one Aria runs as.
-#[cfg(unix)]
-fn folder_owner(data_dir: &Path) -> Option<u32> {
-    use std::os::unix::fs::MetadataExt as _;
-    std::fs::metadata(data_dir).ok().map(|meta| meta.uid())
-}
-
-#[cfg(not(unix))]
-fn folder_owner(_data_dir: &Path) -> Option<u32> {
-    None
 }
 
 /// What came over `stream`: the paths to open, if it asks to show the window, which it does on
@@ -278,6 +282,10 @@ fn reach(name: &str, wait: Duration, paths: &[PathBuf]) -> bool {
         let sent = ns_name(name)
             .and_then(Stream::connect)
             .and_then(|mut stream| {
+                // Paths go only to a copy of Aria run by this user, not to whoever took the name.
+                if !same_user(&stream) {
+                    return Err(io::Error::other("the instance pipe is another user's"));
+                }
                 stream.write_all(show.as_bytes())?;
                 if let Err(error) = stream.write_all(rest.as_bytes()) {
                     tracing::debug!(%error, "the open copy took the request for its window only");

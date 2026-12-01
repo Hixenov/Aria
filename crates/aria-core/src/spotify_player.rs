@@ -205,7 +205,9 @@ impl Player {
         let Some(profile) = self.deps.profile_dir.clone() else {
             return Launch::Failed(SpotifyError::Network("no player".to_owned()));
         };
-        let first = !profile.exists();
+        // Aria writes its start page in the profile itself: the browser's own file says whether
+        // the browser has run in it before.
+        let first = !profile.join("Local State").exists();
         let server = match PageServer::start(self.strings.clone(), self.to_service.clone()) {
             Ok(server) => server,
             Err(e) => return Launch::Failed(e),

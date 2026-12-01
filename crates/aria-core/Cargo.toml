@@ -43,3 +43,6 @@ aria-audio = { workspace = true, features = ["test-support"] }
 aria-spotify = { workspace = true, features = ["test-support"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }

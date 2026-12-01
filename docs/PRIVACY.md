@@ -94,7 +94,7 @@ directory only; the library database, logs and cache still go to the folders abo
 ## One copy at a time (since 0.2.4)
 
 - **The lock.** The running copy holds a lock on `aria.lock` in the data folder. The operating system lets go of it when Aria ends, however it ends.
-- **The pipe.** While Aria runs, it listens on a local named pipe (on Windows, `\\.\pipe\aria-<number>.sock`, where the number is worked out from the data folder's path; on Linux and macOS, a local socket). A second copy of Aria sends it the word `show`, and, since 0.2.7, the full paths of the files and folders it was started with (as with a double-click or "Open with"), one per line. The open copy brings its window forward and opens them: files play, and folders are added to the library. Nothing else is accepted, nothing is sent back, and the paths are not stored, except that a folder becomes part of the library as Add folder makes it. The pipe is local to your computer: it is not a network connection. Other programs running as you on this computer could send the same, and could do no more than bring Aria's window forward, play files, and add folders to the library. Since 0.6.0, on Linux and macOS a caller running as another user is refused (on Windows a pipe cannot be reached from another computer, and Aria takes what it asks as it would from a second copy of itself), and each caller is answered on its own, so one that never finishes holds up nobody else.
+- **The pipe.** While Aria runs, it listens on a local named pipe (on Windows, `\\.\pipe\aria-<number>.sock`, where the number is worked out from the data folder's path; on Linux and macOS, a local socket). A second copy of Aria sends it the word `show`, and, since 0.2.7, the full paths of the files and folders it was started with (as with a double-click or "Open with"), one per line. The open copy brings its window forward and opens them: files play, and folders are added to the library. Nothing else is accepted, nothing is sent back, and the paths are not stored, except that a folder becomes part of the library as Add folder makes it. The pipe is local to your computer: it is not a network connection. Other programs running as you on this computer could send the same, and could do no more than bring Aria's window forward, play files, and add folders to the library. Since 0.6.0, on Linux and macOS a caller running as another user is refused, and a second copy sends its files only to an Aria run by the same user (on Windows a pipe cannot be reached from another computer, and Aria takes what it asks as it would from a second copy of itself). Callers are answered side by side, up to 8 at once; on Linux and macOS one that says nothing is let go after 2 seconds.
 
 ## Files opened from outside the library (since 0.2.7)
 
@@ -162,9 +162,10 @@ disconnect, it makes no request to Spotify or anyone else.
   player talks to Spotify as Spotify's own code decides (it is Spotify's, not Aria's). The
   access token is handed only to that page; Aria keeps no copy on disk. Turning "Play in Aria"
   off, disconnecting or quitting closes the window; deleting the `spotify-player` folder removes
-  the profile. Since 0.6.0 the browser is not given the page's address, which holds a key, on
+  the profile. Since 0.6.0 Edge or Chrome is not given the page's address, which holds a key, on
   its command line: Aria writes a small page, `aria-start.html`, in that profile, readable only
-  by you, which sends the browser on to it.
+  by you, which sends the browser on to it. Without Edge or Chrome, the default browser opens the
+  address itself, as before.
 - **Spotify's waits.** When Spotify asks Aria to wait longer than a minute before asking again
   (its limit on how often an app may ask), Aria keeps the time the wait ends, and nothing else,
   in a file `spotify-wait` in its cache folder, so that it does not ask again before then after
