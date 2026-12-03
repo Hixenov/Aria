@@ -1,5 +1,6 @@
 //! Reading a release, versions, checksums and the kind of install.
 
+use std::collections::HashSet;
 use std::io::{self, Read};
 use std::path::Path;
 
@@ -85,6 +86,64 @@ pub fn sha256_for(sums: &str, file_name: &str) -> Option<[u8; 32]> {
         hex::decode_to_slice(hash, &mut out).ok()?;
         Some(out)
     })
+}
+
+/// Why signed checksums give no installer to download.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SumsError {
+    /// A line Aria does not read exactly as `sha256sum` writes it, a file listed twice, or an
+    /// installer other than this release's: refused whole, never read around.
+    Malformed,
+    /// No installer is listed: the release is not finished.
+    NoInstaller,
+}
+
+/// The installer's SHA-256 in signed checksums of release `version`.
+///
+/// The listing is read strictly, so that it means one thing only, to Aria and to the owner who
+/// signed it: every line is `<64 lowercase hex> <space or *><name>` with a plain file name, no
+/// name comes twice (in any case), and the one installer listed is this release's. Signed
+/// checksums that list another installer were signed for another release, or had one slipped in,
+/// and are refused.
+pub fn installer_hash(sums: &str, version: &Version) -> Result<[u8; 32], SumsError> {
+    let want = installer_name(version);
+    let body = sums.strip_suffix('\n').unwrap_or(sums);
+    if body.is_empty() {
+        return Err(SumsError::NoInstaller);
+    }
+    let mut names = HashSet::new();
+    let mut found = None;
+    for line in body.split('\n') {
+        let (hash, name) = sums_line(line).ok_or(SumsError::Malformed)?;
+        let lower = name.to_ascii_lowercase();
+        if lower.starts_with("aria-") && lower.ends_with("-setup.exe") {
+            if name != want {
+                return Err(SumsError::Malformed);
+            }
+            found = Some(hash);
+        }
+        if !names.insert(lower) {
+            return Err(SumsError::Malformed);
+        }
+    }
+    found.ok_or(SumsError::NoInstaller)
+}
+
+/// One line exactly as `sha256sum` writes it for a plain file name.
+fn sums_line(line: &str) -> Option<([u8; 32], &str)> {
+    let hash = line.get(..64)?;
+    let rest = line.get(64..)?;
+    let name = rest
+        .strip_prefix("  ")
+        .or_else(|| rest.strip_prefix(" *"))?;
+    let lower_hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
+    if !hash.bytes().all(lower_hex) || name.is_empty() || !name.bytes().all(plain) {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    hex::decode_to_slice(hash, &mut out).ok()?;
+    Some((out, name))
 }
 
 /// The SHA-256 of the file at `path`.
@@ -208,6 +267,80 @@ mod tests {
         );
         let bad_hex = format!("{}  Aria-0.3.6-setup.exe", "zz".repeat(32));
         assert_eq!(sha256_for(&bad_hex, "Aria-0.3.6-setup.exe"), None);
+    }
+
+    fn v036() -> Version {
+        Version::new(0, 3, 6)
+    }
+
+    fn line(hash: &str, name: &str) -> String {
+        format!("{}  {name}\n", hash.repeat(32))
+    }
+
+    #[test]
+    fn the_installer_hash_is_read_from_a_release_listing() {
+        let sums = format!(
+            "{}{}{}",
+            line("aa", "Aria-0.3.6-setup.exe"),
+            line("bb", "aria.exe"),
+            line("cc", "Aria-0.3.6-linux-x86_64.tar.gz")
+        );
+        assert_eq!(installer_hash(&sums, &v036()), Ok([0xaa; 32]));
+        // `sha256sum -b` marks binary files with `*`.
+        let binary = format!("{} *Aria-0.3.6-setup.exe\n", "aa".repeat(32));
+        assert_eq!(installer_hash(&binary, &v036()), Ok([0xaa; 32]));
+        assert_eq!(
+            installer_hash(&line("bb", "aria.exe"), &v036()),
+            Err(SumsError::NoInstaller)
+        );
+        assert_eq!(installer_hash("", &v036()), Err(SumsError::NoInstaller));
+    }
+
+    #[test]
+    fn another_installer_in_the_listing_is_refused() {
+        // Signed for v0.3.6, with an installer someone added for a release of their own.
+        let sums = format!(
+            "{}{}",
+            line("aa", "Aria-0.3.6-setup.exe"),
+            line("ee", "Aria-9.0.0-setup.exe")
+        );
+        assert_eq!(installer_hash(&sums, &v036()), Err(SumsError::Malformed));
+        assert_eq!(
+            installer_hash(&sums, &Version::new(9, 0, 0)),
+            Err(SumsError::Malformed)
+        );
+        let other_case = line("ee", "aria-0.3.6-SETUP.exe");
+        assert_eq!(
+            installer_hash(&other_case, &v036()),
+            Err(SumsError::Malformed)
+        );
+    }
+
+    #[test]
+    fn a_listing_read_two_ways_is_refused() {
+        let good = line("aa", "Aria-0.3.6-setup.exe");
+        let refused = [
+            // An uppercase hash, which a stricter reader would skip.
+            format!("{}  Aria-0.3.6-setup.exe\n{good}", "EE".repeat(32)),
+            // The same name twice, or twice but for case.
+            format!("{}{good}", line("ee", "Aria-0.3.6-setup.exe")),
+            format!("{good}{}{}", line("bb", "aria.exe"), line("cc", "ARIA.exe")),
+            // Lines not as sha256sum writes them.
+            format!("{good}garbage\n"),
+            format!("{good}\n{}", line("bb", "aria.exe")),
+            format!("{}   Aria-0.3.6-setup.exe\n", "aa".repeat(32)),
+            format!("{}  Aria-0.3.6-setup.exe\r\n", "aa".repeat(32)),
+            format!("{}  Aria-0.3.6-setup.exe", "aa".repeat(31)),
+            format!("{good}{}", line("bb", "a b.exe")),
+            format!("{good}{}", line("bb", "x\u{1b}[2K.exe")),
+        ];
+        for sums in refused {
+            assert_eq!(
+                installer_hash(&sums, &v036()),
+                Err(SumsError::Malformed),
+                "{sums:?}"
+            );
+        }
     }
 
     #[test]

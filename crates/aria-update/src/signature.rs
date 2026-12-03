@@ -47,9 +47,11 @@ pub fn release_keys() -> Vec<ReleaseKey> {
     parse_allowed_signers(include_str!("../../../packaging/signing/allowed_signers"))
 }
 
-/// The Ed25519 keys of an OpenSSH allowed-signers file that may sign for [`NAMESPACE`]. A line
-/// with an option other than `namespaces`, or whose `namespaces` leaves out [`NAMESPACE`], is
-/// skipped: Aria trusts no key it cannot fully understand.
+/// The Ed25519 keys of an OpenSSH allowed-signers file that may sign for [`NAMESPACE`] as the
+/// principal [`NAMESPACE`] (what `sign-release.ps1` checks with `ssh-keygen -I aria-release`). A
+/// line for another principal, with an option other than `namespaces`, or whose `namespaces`
+/// leaves out [`NAMESPACE`] or negates anything, is skipped: Aria trusts no key it cannot fully
+/// understand.
 pub fn parse_allowed_signers(text: &str) -> Vec<ReleaseKey> {
     let mut keys = Vec::new();
     for line in text.lines() {
@@ -74,7 +76,8 @@ fn allowed_line(line: &str) -> Option<ReleaseKey> {
         .position(|token| token.as_bytes() == KEY_TYPE)?;
     // The principals come first; the options, if any, are what is between them and the type.
     let options = tokens.get(1..at)?;
-    if at == 0 || !options_allow(&options.join(" ")) {
+    let principals = tokens.first()?;
+    if !principals.split(',').any(|name| name == NAMESPACE) || !options_allow(&options.join(" ")) {
         return None;
     }
     let blob = STANDARD.decode(tokens.get(at + 1)?).ok()?;
@@ -92,7 +95,7 @@ fn options_allow(options: &str) -> bool {
     let Some(list) = rest.strip_suffix('"') else {
         return false;
     };
-    !list.contains('"') && list.split(',').any(|name| name == NAMESPACE)
+    !list.contains(['"', '!']) && list.split(',').any(|name| name == NAMESPACE)
 }
 
 /// The key in an SSH public key blob: `string "ssh-ed25519"`, `string key` (32 bytes).
@@ -220,7 +223,7 @@ mod tests {
     const SUMS: &[u8] = b"aaaa  Aria-1.0.0-setup.exe\n";
 
     fn fixture_key() -> ReleaseKey {
-        let line = format!("x namespaces=\"aria-release\" {FIXTURE_KEY}");
+        let line = format!("aria-release namespaces=\"aria-release\" {FIXTURE_KEY}");
         let keys = parse_allowed_signers(&line);
         assert_eq!(keys.len(), 1, "the fixture key parses");
         keys[0]
@@ -295,7 +298,10 @@ mod tests {
 
     #[test]
     fn crlf_files_parse() {
-        let line = format!("x namespaces=\"aria-release\" {}", FIXTURE_KEY.trim());
+        let line = format!(
+            "aria-release namespaces=\"aria-release\" {}",
+            FIXTURE_KEY.trim()
+        );
         let crlf_signers = format!("# keys\r\n{line}\r\n\r\n");
         assert_eq!(parse_allowed_signers(&crlf_signers), [fixture_key()]);
         let crlf_sig = FIXTURE_SIG.replace('\n', "\r\n");
@@ -315,19 +321,22 @@ mod tests {
         let key = FIXTURE_KEY.trim();
         let text = format!(
             "# a comment\n\
-             x namespaces=\"file\" {key}\n\
-             x namespaces=\"aria-release\",valid-before=\"20300101\" {key}\n\
-             x cert-authority {key}\n\
-             x ssh-rsa AAAAB3NzaC1yc2E\n\
-             x namespaces=\"aria-release\" ssh-ed25519 not-base64!\n\
-             x namespaces=\"aria-release\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAQA=\n\
-             ssh-ed25519 {key}\n"
+             aria-release namespaces=\"file\" {key}\n\
+             aria-release namespaces=\"aria-release\",valid-before=\"20300101\" {key}\n\
+             aria-release cert-authority {key}\n\
+             aria-release ssh-rsa AAAAB3NzaC1yc2E\n\
+             aria-release namespaces=\"aria-release\" ssh-ed25519 not-base64!\n\
+             aria-release namespaces=\"aria-release\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAQA=\n\
+             ssh-ed25519 {key}\n\
+             someone-else namespaces=\"aria-release\" {key}\n\
+             aria-release namespaces=\"aria-release,!aria-release\" {key}\n\
+             @revoked aria-release {key}\n"
         );
         assert_eq!(parse_allowed_signers(&text), []);
         let good = format!(
-            "x namespaces=\"aria-release\" {key}\n\
-             other namespaces=\"file,aria-release\" {key}\n\
-             y {key}\n"
+            "aria-release namespaces=\"aria-release\" {key}\n\
+             owner,aria-release namespaces=\"file,aria-release\" {key}\n\
+             aria-release {key}\n"
         );
         assert_eq!(parse_allowed_signers(&good), [fixture_key()]);
     }

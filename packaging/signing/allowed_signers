@@ -1,4 +1,5 @@
 # The keys whose signatures of a release's SHA256SUMS.txt Aria trusts, in OpenSSH's
-# allowed-signers format. Aria builds this file in. To check a release by hand:
-#   ssh-keygen -Y verify -f packaging/signing/allowed_signers -I aria-release #     -n aria-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt
+# allowed-signers format. Aria builds this file in, and trusts only lines for the principal
+# aria-release. To check a release by hand, in one line:
+#   ssh-keygen -Y verify -f allowed_signers -I aria-release -n aria-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt
 # See docs/signing.md.

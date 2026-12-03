@@ -12,8 +12,8 @@ pub mod test_support;
 
 pub use client::Client;
 pub use release::{
-    Asset, InstallKind, Release, install_kind, installer_name, is_newer, release_for_tag,
-    sha256_file, sha256_for,
+    Asset, InstallKind, Release, SumsError, install_kind, installer_hash, installer_name, is_newer,
+    release_for_tag, sha256_file, sha256_for,
 };
 pub use semver::Version;
 pub use signature::{

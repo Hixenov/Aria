@@ -16,8 +16,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aria_update::{
-    Asset, Client, Endpoints, InstallKind, ReleaseKey, SIG_CAP, UpdateError, Version,
-    installer_name, is_newer, release_keys, sha256_file, sha256_for, verify_sums,
+    Asset, Client, Endpoints, InstallKind, ReleaseKey, SIG_CAP, SumsError, UpdateError, Version,
+    installer_hash, installer_name, is_newer, release_keys, sha256_file, verify_sums,
 };
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 
@@ -375,8 +375,13 @@ impl Service {
             tracing::warn!(%error, "the release's checksums are not signed by Aria's key");
             return Err(UpdateError::Signature);
         }
-        let Some(want) = sha256_for(&sums, &release.installer.name) else {
-            return Ok(Found::NotReady(version));
+        let want = match installer_hash(&sums, &version) {
+            Ok(want) => want,
+            Err(SumsError::NoInstaller) => return Ok(Found::NotReady(version)),
+            Err(SumsError::Malformed) => {
+                tracing::warn!("the release's signed checksums are not this release's");
+                return Err(UpdateError::Signature);
+            }
         };
         let path = self.download(&dir, &version, &release.installer, want)?;
         Ok(Found::Ready(version, path))
@@ -979,6 +984,22 @@ mod tests {
             Some(&good_sums()),
             Some(sign(KEY, signed.as_bytes())),
         );
+        h.send(UpdateRequest::CheckNow);
+        let seen = h.until(is_final);
+        assert_eq!(
+            seen.last().and_then(status),
+            Some(&UpdateStatus::Failed(UpdateError::Signature))
+        );
+        assert!(!h.installer_requested());
+    }
+
+    #[test]
+    fn signed_sums_with_another_installer_are_refused() {
+        // Checksums signed for a real release, into which someone slipped their own installer;
+        // reused for a release of theirs.
+        let h = Harness::installed();
+        let sums = format!("{}{}  Aria-9.0.0-setup.exe\n", good_sums(), "11".repeat(32));
+        h.serve_release(INSTALLER, Some(&sums));
         h.send(UpdateRequest::CheckNow);
         let seen = h.until(is_final);
         assert_eq!(

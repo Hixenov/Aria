@@ -2,7 +2,10 @@
 //! release, signature or key it should not.
 
 use aria_update::Endpoints;
-use aria_update::{ReleaseKey, parse_allowed_signers, release_for_tag, sha256_for, verify_sums};
+use aria_update::{
+    ReleaseKey, Version, installer_hash, parse_allowed_signers, release_for_tag, sha256_for,
+    verify_sums,
+};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
@@ -77,6 +80,14 @@ fn broken_checksum_lists_never_panic() {
         let text = String::from_utf8_lossy(&bytes);
         let _ = sha256_for(&text, "Aria-0.6.0-setup.exe");
         let _ = sha256_for(&text, "");
+        // Whatever the strict reader takes is a whole line for exactly this installer.
+        if let Ok(hash) = installer_hash(&text, &Version::new(0, 6, 0)) {
+            assert_eq!(
+                sha256_for(&text, "Aria-0.6.0-setup.exe"),
+                Some(hash),
+                "{text:?}"
+            );
+        }
     }
 }
 
@@ -108,7 +119,7 @@ const MESSAGE: &[u8] = include_bytes!("fixtures/sshsig/message.txt");
 const KEY: &str = include_str!("fixtures/sshsig/test_key.pub");
 
 fn fixture_key() -> ReleaseKey {
-    let keys = parse_allowed_signers(&format!("x {KEY}"));
+    let keys = parse_allowed_signers(&format!("aria-release {KEY}"));
     assert_eq!(keys.len(), 1, "the fixture key parses");
     keys[0]
 }

@@ -13,7 +13,15 @@ passphrase. They never go to GitHub, into this repository, or into a build.
 
 - Someone who gets upload access to the GitHub releases (a stolen token, a broken Actions step)
   can no longer make installed copies of Aria install their file: they cannot sign the
-  checksums, and Aria checks the installer against the signed checksums.
+  checksums, and Aria checks the installer against the signed checksums. Aria reads the signed
+  checksums strictly and takes them only if they list exactly one installer, the one of the
+  release it is looking at, so a signed file cannot be reused for another release.
+- This holds as long as the owner signs only what they checked: `sign-release.ps1` refuses
+  checksums that list anything but the release's four files, and Windows files that differ from
+  the local build.
+- The macOS and Linux files are signed as the release workflow built them: the owner has no
+  build of their own to compare them with. Their signature shows they have not changed since
+  the release was signed, not that the workflow's build was untouched.
 - A release that is not signed yet can be downloaded from its page at once; Aria shows "still
   being published" and asks again an hour later until it is signed. A signature that is there but
   wrong is refused, nothing is downloaded, and Aria asks again the next day.
@@ -23,7 +31,8 @@ passphrase. They never go to GitHub, into this repository, or into a build.
   them the signature is for checking by hand.
 - The Windows installer and `aria.exe` have no Authenticode signature, so Windows SmartScreen may
   still warn about them.
-- Someone who could hide new releases from Aria could keep it on an old version.
+- Someone who could hide new releases from Aria, or make an older signed release the latest,
+  could keep it on an old (but genuine) version.
 
 ## Checking a release by hand
 
@@ -67,8 +76,11 @@ After the release workflow has attached `SHA256SUMS.txt`, with the key at hand:
 .\packaging\signing\sign-release.ps1 -Tag vX.Y.Z -Key <path to aria-release-primary>
 ```
 
-The script downloads `SHA256SUMS.txt`, checks every file of the local Windows build
-(`~\.aria-build\installer-X.Y.Z`, or `-Built <folder>`) against it, and stops if any differs. It
+The script downloads `SHA256SUMS.txt` and checks that it lists exactly the release's four files
+(installer, `aria.exe`, macOS zip, Linux archive), each once, as `sha256sum` writes them. It
+checks the installer and `aria.exe` of the local Windows build (`~\.aria-build\installer-X.Y.Z`,
+or `-Built <folder>`) against it, and stops on any difference. It uses Windows' own
+`ssh-keygen`, else Git for Windows', else the one on PATH (or `-KeyGen <path>`). It
 then shows the whole file, signs it (ssh-keygen asks for the passphrase), checks the signature
 against `allowed_signers`, and attaches `SHA256SUMS.txt.sig` to the release. It needs `gh`
 signed in to the repository.

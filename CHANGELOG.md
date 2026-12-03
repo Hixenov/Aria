@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Security
 
-- **Updates are signed.** The installed Windows Aria now installs an update itself only if the release's `SHA256SUMS.txt` is signed (`SHA256SUMS.txt.sig`, an OpenSSH Ed25519 signature) by one of the project's release keys, which are built into Aria and kept offline by the owner. Someone who gets upload access to the GitHub releases can no longer make Aria install their file. A release not signed yet is "still being published" until it is; a wrong signature is refused and nothing is downloaded. An installer downloaded by an earlier Aria, checked without a signature, is deleted instead of offered. Protects updates from 0.6.1 on; see `docs/signing.md`, which also shows how to check any release by hand.
+- **Updates are signed.** The installed Windows Aria now installs an update itself only if the release's `SHA256SUMS.txt` is signed (`SHA256SUMS.txt.sig`, an OpenSSH Ed25519 signature) by one of the project's release keys, which are built into Aria and kept offline by the owner. The signed checksums must name exactly one installer, this release's, so a signed file cannot be reused for another release. Someone who gets upload access to the GitHub releases can no longer make Aria install their file, as long as the owner signs only what the signing script has checked. A release not signed yet is "still being published" until it is; a wrong signature is refused and nothing is downloaded. An installer downloaded by an earlier Aria, checked without a signature, is deleted instead of offered. Protects updates from 0.6.1 on; see `docs/signing.md`, which also shows how to check any release by hand.
 
 ## [0.6.0] - 2026-12-01 (hardening)
 

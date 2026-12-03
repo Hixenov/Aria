@@ -141,7 +141,6 @@ jobs:
           (cd files && sha256sum -- * > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
           # A signature of older checksums would no longer match: Aria waits for a new one.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx 'SHA256SUMS.txt.sig'; then
-            gh release delete-asset "$TAG" SHA256SUMS.txt.sig --repo "$GITHUB_REPOSITORY" --yes
-          fi
+          # (It may not be there: then there is nothing to delete.)
+          gh release delete-asset "$TAG" SHA256SUMS.txt.sig --repo "$GITHUB_REPOSITORY" --yes || true
           gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber

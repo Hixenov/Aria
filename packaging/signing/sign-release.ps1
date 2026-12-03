@@ -5,8 +5,9 @@ Signs a release's SHA256SUMS.txt with your Aria release key and attaches SHA256S
 .DESCRIPTION
 Run this yourself after the release workflow has attached SHA256SUMS.txt. It:
   1. downloads SHA256SUMS.txt of the release;
-  2. checks every file of your local Windows build (-Built) against it, and stops on any
-     difference;
+  2. checks that it lists exactly this release's four files, each once, in sha256sum's plain
+     form (an extra line could be a file someone slipped in), and that the installer and
+     aria.exe of your local Windows build (-Built) match it; it stops on anything else;
   3. shows the whole file;
   4. signs it with ssh-keygen, which asks for your key's passphrase;
   5. checks the signature against packaging/signing/allowed_signers;
@@ -29,6 +30,9 @@ param(
 
     # The folder with the Windows files Claude built. Defaults to ~\.aria-build\installer-<version>.
     [string]$Built,
+
+    # The ssh-keygen to use, if not Windows' own or Git for Windows'.
+    [string]$KeyGen,
 
     # For testing the script: the key list to check against, a local SHA256SUMS.txt to sign
     # instead of the release's, and no upload.
@@ -60,11 +64,17 @@ function Invoke-WithInput([string]$Program, [string[]]$Arguments, [string]$Input
     return $process.ExitCode
 }
 
-# ssh-keygen 8.0 or newer: -Y sign arrived in OpenSSH 8.0. Windows' own OpenSSH first.
-$keygen = Join-Path $env:WINDIR 'System32\OpenSSH\ssh-keygen.exe'
-if (-not (Test-Path $keygen)) {
+# ssh-keygen 8.0 or newer: -Y sign arrived in OpenSSH 8.0. -KeyGen first, then Windows' own
+# OpenSSH, then Git for Windows', then whatever is on PATH.
+$keygen = $null
+$candidates = @($KeyGen, (Join-Path $env:WINDIR 'System32\OpenSSH\ssh-keygen.exe'),
+    (Join-Path $env:ProgramFiles 'Git\usr\bin\ssh-keygen.exe'))
+foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { $keygen = $candidate; break }
+}
+if (-not $keygen) {
     $found = Get-Command ssh-keygen -ErrorAction SilentlyContinue
-    if (-not $found) { Stop-Signing 'ssh-keygen was not found (Windows OpenSSH or Git for Windows).' }
+    if (-not $found) { Stop-Signing 'ssh-keygen was not found (Windows OpenSSH or Git for Windows); give it with -KeyGen.' }
     $keygen = $found.Source
 }
 $ssh = Join-Path (Split-Path $keygen) 'ssh.exe'
@@ -75,6 +85,7 @@ if (Test-Path $ssh) {
         if ($major -lt 8) { Stop-Signing "ssh-keygen is too old ($banner); OpenSSH 8.0 or newer is needed." }
     }
 }
+Write-Host "Using $keygen"
 
 if (-not (Test-Path $Key -PathType Leaf)) { Stop-Signing "there is no key file at $Key." }
 if ($Key.EndsWith('.pub')) { Stop-Signing 'that is the public key; give the private key file (without .pub).' }
@@ -92,29 +103,45 @@ try {
         if ($LASTEXITCODE -ne 0) { Stop-Signing "SHA256SUMS.txt of $Tag could not be downloaded." }
     }
 
-    # name -> hash, from the sha256sum listing.
-    $listed = @{}
-    foreach ($line in [System.IO.File]::ReadAllLines($sums)) {
-        if ($line -match '^([0-9a-f]{64}) [ *](.+)$') { $listed[$Matches[2]] = $Matches[1] }
+    # The file must mean one thing only, to you, to this script and to Aria: plain ASCII lines
+    # exactly as sha256sum writes them, each file once, and exactly this release's files.
+    $bytes = [System.IO.File]::ReadAllBytes($sums)
+    foreach ($byte in $bytes) {
+        if (($byte -lt 0x20 -and $byte -ne 0x0A) -or $byte -gt 0x7E) {
+            Stop-Signing 'the checksums hold a character sha256sum does not write (a control character or non-ASCII).'
+        }
+    }
+    $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+    if (-not $text.EndsWith("`n")) { Stop-Signing 'the checksums do not end with a line break.' }
+    $listed = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in $text.Substring(0, $text.Length - 1).Split("`n")) {
+        if ($line -cnotmatch '^([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)$') { Stop-Signing "a line is not in sha256sum's form: $line" }
+        $name = $Matches[2]
+        if (-not $seen.Add($name)) { Stop-Signing "$name is listed twice." }
+        $listed[$name] = $Matches[1]
+    }
+    $expected = @("Aria-$Version-setup.exe", 'aria.exe', "Aria-$Version-macos-arm64.zip", "Aria-$Version-linux-x86_64.tar.gz")
+    foreach ($name in $listed.Keys) {
+        if ($expected -cnotcontains $name) { Stop-Signing "the checksums list $name, which is not one of this release's files." }
+    }
+    foreach ($name in $expected) {
+        if (-not $listed.ContainsKey($name)) { Stop-Signing "the checksums have no $name." }
     }
 
-    $builtFiles = @(Get-ChildItem -LiteralPath $Built -File)
-    if ($builtFiles.Count -eq 0) { Stop-Signing "the local build at $Built is empty." }
-    foreach ($file in $builtFiles) {
-        $mine = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        if (-not $listed.ContainsKey($file.Name)) { Stop-Signing "$($file.Name) is not in the release's checksums." }
-        if ($listed[$file.Name] -ne $mine) {
-            Stop-Signing "$($file.Name) on GitHub is not the file that was built here."
-        }
-        Write-Host "OK  $($file.Name) matches the local build"
+    # Both Windows files must be the ones built here.
+    foreach ($name in @("Aria-$Version-setup.exe", 'aria.exe')) {
+        $path = Join-Path $Built $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Stop-Signing "the local build has no $name ($Built)." }
+        $mine = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($listed[$name] -cne $mine) { Stop-Signing "$name on GitHub is not the file that was built here." }
+        Write-Host "OK  $name matches the local build"
     }
-    if (-not $listed.ContainsKey("Aria-$Version-setup.exe")) {
-        Stop-Signing "the checksums have no Aria-$Version-setup.exe."
-    }
+    Write-Host 'The macOS and Linux files are signed as the release workflow built them; they are not checked here.'
 
     Write-Host ''
     Write-Host "SHA256SUMS.txt of $Tag, to be signed:"
-    Get-Content -LiteralPath $sums | ForEach-Object { Write-Host "  $_" }
+    foreach ($line in $text.TrimEnd("`n").Split("`n")) { Write-Host "  $line" }
     Write-Host ''
 
     # ssh-keygen asks for the passphrase itself.

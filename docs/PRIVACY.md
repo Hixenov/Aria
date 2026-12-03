@@ -208,9 +208,10 @@ disconnect, it makes no request to Spotify or anyone else.
   Aria.
 - **What the checksum proves.** `SHA256SUMS.txt` is in the same GitHub release as the installer.
   It catches a broken or incomplete download. Since 0.6.1 Aria also checks that the checksums are
-  signed by one of the project's release keys, built into Aria and kept offline by the owner, so
-  someone who takes over the GitHub account cannot make Aria install another file; the installer
-  is downloaded only after the signature checks. An unsigned release is waited for; a wrong
+  signed by one of the project's release keys, built into Aria and kept offline by the owner, and
+  that they name exactly this release's installer, so someone who takes over the GitHub account
+  alone cannot make Aria install another file; the installer is downloaded only after the
+  signature checks. An unsigned release is waited for; a wrong
   signature is refused. The installer itself is not code-signed (no Authenticode). Aria 0.6.0
   and older check only the checksum. See `docs/signing.md`.
 
