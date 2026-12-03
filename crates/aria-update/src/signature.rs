@@ -370,7 +370,10 @@ mod tests {
     #[test]
     fn the_release_keys_are_there() {
         let keys = release_keys();
-        assert!(keys.len() >= 2, "the primary and the backup key are built in");
+        assert!(
+            keys.len() >= 2,
+            "the primary and the backup key are built in"
+        );
         for (i, key) in keys.iter().enumerate() {
             assert!(!keys[..i].contains(key), "no key is listed twice");
             assert_ne!(*key, fixture_key(), "the test key is not a release key");
