@@ -236,6 +236,7 @@ update-reason-busy = GitHub is busy right now, try again later
 update-reason-answer = GitHub's answer didn't make sense
 update-reason-too-big = the download is too big
 update-reason-checksum = the download didn't match its checksum
+update-reason-signature = the update isn't signed by Aria's key
 update-reason-disk = it couldn't be saved on this computer
 notice-update-ready = Aria { $version } is downloaded. Click Restart to update when it suits you.
 notice-update-broken = The downloaded update was damaged and has been deleted.

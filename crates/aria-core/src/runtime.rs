@@ -3218,6 +3218,7 @@ music/two.flac
                 interval: Duration::from_secs(24 * 60 * 60),
                 retry: Duration::from_secs(60 * 60),
                 now: Arc::new(|| 1_800_000_000),
+                release_keys: Vec::new(),
             });
             let (waker, _) = counting_waker();
             Backend::start(None, services, waker, SLOW).unwrap()

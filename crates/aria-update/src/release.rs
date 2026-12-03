@@ -10,6 +10,8 @@ use crate::{Endpoints, UpdateError};
 
 /// The name of the checksums file of every release.
 const SUMS: &str = "SHA256SUMS.txt";
+/// The name of the checksums' signature (`ssh-keygen -Y sign` names it so).
+const SUMS_SIG: &str = "SHA256SUMS.txt.sig";
 /// The uninstaller Inno Setup puts beside `aria.exe`.
 const UNINSTALLER: &str = "unins000.exe";
 /// The folder that makes Aria portable (as in `aria-core`'s paths).
@@ -32,6 +34,8 @@ pub struct Release {
     pub installer: Asset,
     /// Where `SHA256SUMS.txt` would be. It is not there while the release is being published.
     pub sums: Asset,
+    /// Where `SHA256SUMS.txt.sig` would be. It is there once the release is signed.
+    pub signature: Asset,
 }
 
 /// The release tagged `tag`, whose page is `page`. Refuses a tag that is not a plain version.
@@ -53,6 +57,7 @@ pub fn release_for_tag(
     Ok(Release {
         installer: asset(installer_name(&version)),
         sums: asset(SUMS.to_owned()),
+        signature: asset(SUMS_SIG.to_owned()),
         version,
         page,
     })
@@ -146,6 +151,10 @@ mod tests {
         assert_eq!(
             r.sums.url,
             "http://x/Hixenov/Aria/releases/download/v0.3.6/SHA256SUMS.txt"
+        );
+        assert_eq!(
+            r.signature.url,
+            "http://x/Hixenov/Aria/releases/download/v0.3.6/SHA256SUMS.txt.sig"
         );
     }
 

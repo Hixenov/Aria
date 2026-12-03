@@ -238,6 +238,7 @@ update-reason-busy = GitHub-ը հիմա զբաղված է, փորձեք ավել
 update-reason-answer = GitHub-ի պատասխանն անհասկանալի է
 update-reason-too-big = ներբեռնումը չափազանց մեծ է
 update-reason-checksum = ներբեռնումը չհամընկավ իր ստուգիչ գումարին
+update-reason-signature = թարմացումը ստորագրված չէ Aria-ի բանալիով
 update-reason-disk = այն չհաջողվեց պահել այս համակարգչում
 notice-update-ready = Aria { $version }-ը ներբեռնված է։ Սեղմեք «Վերագործարկել և թարմացնել», երբ հարմար լինի։
 notice-update-broken = Ներբեռնված թարմացումը վնասված էր և ջնջվել է։

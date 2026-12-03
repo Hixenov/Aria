@@ -597,6 +597,7 @@ mod tests {
         "update-reason-answer",
         "update-reason-too-big",
         "update-reason-checksum",
+        "update-reason-signature",
         "update-reason-disk",
         "notice-update-ready",
         "notice-update-broken",

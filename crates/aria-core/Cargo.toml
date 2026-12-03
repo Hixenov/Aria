@@ -41,6 +41,7 @@ unic-langid = { workspace = true }
 lofty = { workspace = true }
 aria-audio = { workspace = true, features = ["test-support"] }
 aria-spotify = { workspace = true, features = ["test-support"] }
+aria-update = { workspace = true, features = ["test-support"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 

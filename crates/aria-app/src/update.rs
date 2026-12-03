@@ -37,6 +37,7 @@ fn reason_key(error: &UpdateError) -> &'static str {
         }
         UpdateError::TooBig => "update-reason-too-big",
         UpdateError::Checksum => "update-reason-checksum",
+        UpdateError::Signature => "update-reason-signature",
         UpdateError::Disk(_) => "update-reason-disk",
     }
 }
@@ -141,6 +142,10 @@ mod tests {
             (
                 UpdateError::Checksum,
                 "the download didn't match its checksum",
+            ),
+            (
+                UpdateError::Signature,
+                "the update isn't signed by Aria's key",
             ),
             (
                 UpdateError::Disk(io::ErrorKind::Other),

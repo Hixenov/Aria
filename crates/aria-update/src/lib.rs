@@ -68,6 +68,9 @@ pub enum UpdateError {
     /// The file does not match its checksum.
     #[error("the download does not match its checksum")]
     Checksum,
+    /// The checksums are not signed by a key this Aria trusts.
+    #[error("the update's signature is not valid")]
+    Signature,
     /// The file could not be written or read on this computer.
     #[error("the file could not be saved ({0:?})")]
     Disk(std::io::ErrorKind),

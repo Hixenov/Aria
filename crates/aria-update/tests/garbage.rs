@@ -88,7 +88,7 @@ fn broken_tags_never_panic_or_reach_outside_the_downloads() {
         let bytes = g.mangle(b"v0.6.0");
         let tag = String::from_utf8_lossy(&bytes);
         if let Ok(release) = release_for_tag(&tag, String::new(), &endpoints) {
-            for asset in [&release.installer, &release.sums] {
+            for asset in [&release.installer, &release.sums, &release.signature] {
                 let rest = asset
                     .url
                     .strip_prefix(endpoints.download_prefix.as_str())

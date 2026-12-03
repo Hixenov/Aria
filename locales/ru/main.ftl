@@ -240,6 +240,7 @@ update-reason-busy = GitHub сейчас занят, попробуйте поз
 update-reason-answer = ответ GitHub непонятен
 update-reason-too-big = файл слишком большой
 update-reason-checksum = загруженный файл не совпал с контрольной суммой
+update-reason-signature = обновление не подписано ключом Aria
 update-reason-disk = его не удалось сохранить на этом компьютере
 notice-update-ready = Aria { $version } загружена. Нажмите «Перезапустить и обновить», когда будет удобно.
 notice-update-broken = Загруженное обновление было повреждено и удалено.

@@ -1,11 +1,12 @@
 //! The update service: a thread that asks GitHub for a newer Aria, but only once the user has
-//! said yes (or clicked "Check for updates"). On an installed Aria on Windows it downloads the
-//! installer, checks it against the release's `SHA256SUMS.txt`, and keeps it for "Restart to
-//! update". Anywhere else it only says a newer version is out.
+//! said yes (or clicked "Check for updates"). On an installed Aria on Windows it checks that the
+//! release's `SHA256SUMS.txt` is signed by a key built into Aria (`SHA256SUMS.txt.sig`), downloads
+//! the installer, checks it against those checksums, and keeps it for "Restart to update".
+//! Anywhere else it only says a newer version is out.
 //!
 //! What is kept, in `<cache>/updates`: `Aria-<version>-setup.exe` and beside it
-//! `Aria-<version>-setup.exe.sha256` (the checksum it matched, as hex). A download in progress is
-//! `<name>.part` and is never run.
+//! `Aria-<version>-setup.exe.checked` (the checksum it matched, as hex). A download in progress
+//! is `<name>.part` and is never run.
 
 use std::fs;
 use std::io;
@@ -15,8 +16,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aria_update::{
-    Asset, Client, Endpoints, InstallKind, UpdateError, Version, installer_name, is_newer,
-    sha256_file, sha256_for,
+    Asset, Client, Endpoints, InstallKind, ReleaseKey, SIG_CAP, UpdateError, Version,
+    installer_name, is_newer, release_keys, sha256_file, sha256_for, verify_sums,
 };
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 
@@ -27,6 +28,9 @@ use crate::settings::UpdateChecks;
 const THREAD_NAME: &str = "aria-update";
 /// The folder inside the cache directory.
 const UPDATES_DIR: &str = "updates";
+/// The end of the checksum file kept beside an installer. (Until 0.6.0 it was `.sha256`, from
+/// checksums that were not signed; such an installer is deleted, not offered.)
+const SIDECAR: &str = ".checked";
 /// The largest installer Aria downloads.
 pub const INSTALLER_CAP: u64 = 200 * 1024 * 1024;
 /// The largest `SHA256SUMS.txt` Aria reads.
@@ -49,6 +53,8 @@ pub struct UpdateDeps {
     pub retry: Duration,
     /// Seconds since 1970, UTC.
     pub now: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// The keys whose signature of `SHA256SUMS.txt` this Aria trusts.
+    pub release_keys: Vec<ReleaseKey>,
 }
 
 impl UpdateDeps {
@@ -67,6 +73,7 @@ impl UpdateDeps {
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs())
             }),
+            release_keys: release_keys(),
         }
     }
 }
@@ -359,6 +366,15 @@ impl Service {
             Err(UpdateError::Missing) => return Ok(Found::NotReady(version)),
             sums => sums?,
         };
+        // The owner signs the checksums after they are attached: until then it is not ready.
+        let signature = match self.client.text(&release.signature, SIG_CAP) {
+            Err(UpdateError::Missing) => return Ok(Found::NotReady(version)),
+            signature => signature?,
+        };
+        if let Err(error) = verify_sums(sums.as_bytes(), &signature, &self.deps.release_keys) {
+            tracing::warn!(%error, "the release's checksums are not signed by Aria's key");
+            return Err(UpdateError::Signature);
+        }
         let Some(want) = sha256_for(&sums, &release.installer.name) else {
             return Ok(Found::NotReady(version));
         };
@@ -420,7 +436,7 @@ impl Service {
                 } else {
                     remove_pair(&path);
                 }
-            } else if !name.ends_with(".sha256") {
+            } else if !name.ends_with(SIDECAR) {
                 // `.part` files, and anything else Aria did not leave there to keep.
                 remove(&path);
             }
@@ -429,7 +445,7 @@ impl Service {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.filter_map(Result::ok) {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if let Some(exe) = name.strip_suffix(".sha256")
+                if let Some(exe) = name.strip_suffix(SIDECAR)
                     && !dir.join(exe).is_file()
                 {
                     remove(&entry.path());
@@ -480,10 +496,10 @@ fn disk(error: io::Error) -> UpdateError {
     UpdateError::Disk(error.kind())
 }
 
-/// The checksum file kept beside `installer`.
+/// The checksum file kept beside `installer`: the hash it matched, from signed checksums.
 fn sidecar(installer: &Path) -> PathBuf {
     let mut name = installer.as_os_str().to_owned();
-    name.push(".sha256");
+    name.push(SIDECAR);
     PathBuf::from(name)
 }
 
@@ -521,6 +537,10 @@ fn remove_pair(installer: &Path) {
 mod tests {
     use super::*;
     use aria_spotify::fake::{FakeSpotify, Reply};
+    use aria_update::test_support::{sign, test_key};
+
+    /// The seed of the key the harness's Aria trusts.
+    const KEY: u8 = 7;
 
     const LATEST: &str = "/Hixenov/Aria/releases/latest";
     const TAG: &str = "/Hixenov/Aria/releases/tag/";
@@ -556,6 +576,7 @@ mod tests {
                 interval: Duration::from_secs(24 * 60 * 60),
                 retry: Duration::from_millis(100),
                 now: Arc::new(|| NOW),
+                release_keys: vec![test_key(KEY)],
             };
             let (tx, events) = unbounded();
             let handle = UpdateService::start(
@@ -632,6 +653,13 @@ mod tests {
             names
         }
 
+        fn installer_requested(&self) -> bool {
+            self.fake
+                .requests()
+                .iter()
+                .any(|seen| seen.path.ends_with("setup.exe"))
+        }
+
         fn latest_count(&self) -> usize {
             self.fake
                 .requests()
@@ -645,8 +673,21 @@ mod tests {
             Reply::empty(302).header("Location", &format!("{}{TAG}{tag}", self.fake.base()))
         }
 
-        /// The release v0.3.6 with its installer (`body`) and checksums (`sums`).
+        /// The release v0.3.6 with its installer (`body`) and checksums (`sums`), signed by the
+        /// trusted key.
         fn serve_release(&self, body: &[u8], sums: Option<&str>) {
+            self.serve(body, sums, sums.map(|sums| sign(KEY, sums.as_bytes())));
+        }
+
+        /// The release v0.3.6 with its installer, checksums, and checksums' signature.
+        fn serve(&self, body: &[u8], sums: Option<&str>, sig: Option<String>) {
+            if let Some(sig) = sig {
+                self.fake.reply(
+                    "GET",
+                    &format!("{DOWNLOADS}SHA256SUMS.txt.sig"),
+                    Reply::bytes(200, "text/plain", sig.into_bytes()),
+                );
+            }
             self.fake.reply("GET", LATEST, self.redirect("v0.3.6"));
             self.fake.reply(
                 "GET",
@@ -715,7 +756,7 @@ mod tests {
         let dir = cache.join(UPDATES_DIR);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("Aria-0.3.6-setup.exe"), INSTALLER).unwrap();
-        fs::write(dir.join("Aria-0.3.6-setup.exe.sha256"), INSTALLER_SHA).unwrap();
+        fs::write(dir.join("Aria-0.3.6-setup.exe.checked"), INSTALLER_SHA).unwrap();
     }
 
     #[test]
@@ -795,10 +836,10 @@ mod tests {
         let seen = h.until(|e| matches!(e, UpdateEvent::Notice(_)));
         assert_eq!(
             h.files(),
-            ["Aria-0.3.6-setup.exe", "Aria-0.3.6-setup.exe.sha256"]
+            ["Aria-0.3.6-setup.exe", "Aria-0.3.6-setup.exe.checked"]
         );
         assert_eq!(
-            fs::read_to_string(h.updates().join("Aria-0.3.6-setup.exe.sha256")).unwrap(),
+            fs::read_to_string(h.updates().join("Aria-0.3.6-setup.exe.checked")).unwrap(),
             INSTALLER_SHA
         );
         assert!(
@@ -889,6 +930,75 @@ mod tests {
         );
         assert_eq!(h.quiet(), []);
         assert_eq!(h.latest_count(), 1);
+    }
+
+    #[test]
+    fn a_missing_signature_means_not_ready_and_a_retry() {
+        let h = Harness::installed();
+        h.serve(INSTALLER, Some(&good_sums()), None);
+        h.settings(UpdateChecks::On, None);
+        for _ in 0..2 {
+            let seen = h.until(is_final);
+            assert_eq!(
+                seen.last().and_then(status),
+                Some(&UpdateStatus::NotReady(v036()))
+            );
+        }
+        assert_eq!(h.latest_count(), 2);
+        assert!(!h.installer_requested(), "nothing is downloaded unsigned");
+        assert_eq!(h.files(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_bad_signature_is_refused_and_waits_a_day() {
+        let h = Harness::installed();
+        let sums = good_sums();
+        // Signed, but by a key this Aria does not trust.
+        h.serve(INSTALLER, Some(&sums), Some(sign(KEY + 1, sums.as_bytes())));
+        h.settings(UpdateChecks::On, None);
+        let seen = h.until(|e| matches!(e, UpdateEvent::Checked(_)));
+        assert!(seen.contains(&UpdateEvent::Status(UpdateStatus::Failed(
+            UpdateError::Signature
+        ))));
+        assert_eq!(h.quiet(), []);
+        assert_eq!(h.latest_count(), 1);
+        assert!(!h.installer_requested(), "nothing is downloaded");
+        assert_eq!(h.files(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn sums_changed_after_signing_are_refused() {
+        let h = Harness::installed();
+        let signed = format!(
+            "{}  Aria-0.3.6-setup.exe
+",
+            "11".repeat(32)
+        );
+        h.serve(
+            INSTALLER,
+            Some(&good_sums()),
+            Some(sign(KEY, signed.as_bytes())),
+        );
+        h.send(UpdateRequest::CheckNow);
+        let seen = h.until(is_final);
+        assert_eq!(
+            seen.last().and_then(status),
+            Some(&UpdateStatus::Failed(UpdateError::Signature))
+        );
+        assert!(!h.installer_requested());
+    }
+
+    #[test]
+    fn an_installer_checked_without_a_signature_is_not_offered() {
+        // Kept by an Aria from before signatures: its sidecar is `.sha256`.
+        let h = Harness::start(InstallKind::Installed, Version::new(0, 3, 5), |cache| {
+            let dir = cache.join(UPDATES_DIR);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("Aria-0.3.6-setup.exe"), INSTALLER).unwrap();
+            fs::write(dir.join("Aria-0.3.6-setup.exe.sha256"), INSTALLER_SHA).unwrap();
+        });
+        assert_eq!(h.quiet(), []);
+        assert_eq!(h.files(), Vec::<String>::new());
     }
 
     #[test]
