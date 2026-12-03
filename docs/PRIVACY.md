@@ -189,7 +189,8 @@ disconnect, it makes no request to Spotify or anyone else.
   now), gives an answer Aria cannot use, or the release is still being published, the next
   automatic check is an hour later instead. A click on "Check
   for updates" is that one check and is not repeated. On the installed Windows Aria, when that release is newer, it then downloads that
-  release's `SHA256SUMS.txt` and `Aria-<version>-setup.exe` from
+  release's `SHA256SUMS.txt`, its signature `SHA256SUMS.txt.sig` (since 0.6.1), and
+  `Aria-<version>-setup.exe` from
   `https://github.com/Hixenov/Aria/releases/download/` (GitHub sends the files from its own file
   servers). Each request carries the User-Agent `Aria`, with no version, and nothing else about
   you or your music. GitHub sees your IP address, as any website does. A portable Aria, the loose
@@ -197,7 +198,8 @@ disconnect, it makes no request to Spotify or anyone else.
   nothing.
 - **What is stored.** In `settings.toml`: your choice (`update_checks`) and when the last check
   finished (`update_checked_at`, seconds since 1970). In the cache folder's `updates` folder: the
-  downloaded installer and `Aria-<version>-setup.exe.sha256`, the checksum it matched. A download
+  downloaded installer and `Aria-<version>-setup.exe.checked`, the checksum it matched (until
+  0.6.0 `.sha256`; such a file and its installer are deleted at start). A download
   in progress is a `.part` file. Aria deletes installers that are not newer than itself, and any
   `.part` file, when it starts.
 - **Installing.** Nothing installs until you click "Restart to update". Aria then checks the
@@ -205,8 +207,12 @@ disconnect, it makes no request to Spotify or anyone else.
   /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1`; the installer shows its progress and starts the new
   Aria.
 - **What the checksum proves.** `SHA256SUMS.txt` is in the same GitHub release as the installer.
-  It catches a broken or incomplete download; it does not protect against someone who takes over
-  the GitHub account, who could change both. The installer is not code-signed.
+  It catches a broken or incomplete download. Since 0.6.1 Aria also checks that the checksums are
+  signed by one of the project's release keys, built into Aria and kept offline by the owner, so
+  someone who takes over the GitHub account cannot make Aria install another file; the installer
+  is downloaded only after the signature checks. An unsigned release is waited for; a wrong
+  signature is refused. The installer itself is not code-signed (no Authenticode). Aria 0.6.0
+  and older check only the checksum. See `docs/signing.md`.
 
 ## System media controls (since 0.4.0)
 

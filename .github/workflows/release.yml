@@ -1,6 +1,8 @@
 # Builds Aria for macOS and Linux when a release is published, tests each build, and attaches the
 # files to the release. The Windows installer and aria.exe are built on Windows with Inno Setup
 # and attached when the release is made; this workflow then writes SHA256SUMS.txt for all files.
+# The owner then signs SHA256SUMS.txt (packaging/signing/sign-release.ps1); new checksums remove
+# the old signature, so a release built again waits for a new one instead of carrying a wrong one.
 #
 # Run it by hand (Actions, Release, Run workflow) to build a tag again, or to build without
 # uploading anything: the files are then kept as the run's artifacts.
@@ -135,7 +137,11 @@ jobs:
           set -euo pipefail
           mkdir files
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir files --pattern '*' --skip-existing
-          rm -f files/SHA256SUMS.txt
+          rm -f files/SHA256SUMS.txt files/*.sig
           (cd files && sha256sum -- * > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
+          # A signature of older checksums would no longer match: Aria waits for a new one.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx 'SHA256SUMS.txt.sig'; then
+            gh release delete-asset "$TAG" SHA256SUMS.txt.sig --repo "$GITHUB_REPOSITORY" --yes
+          fi
           gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
