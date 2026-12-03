@@ -3,3 +3,5 @@
 # aria-release. To check a release by hand, in one line:
 #   ssh-keygen -Y verify -f allowed_signers -I aria-release -n aria-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt
 # See docs/signing.md.
+aria-release namespaces="aria-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC13uDEEmxgVrlye1LfH1jHnDSmdiSkZYZcPeSd1iGQR aria-release-primary
+aria-release namespaces="aria-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGySZTFfACRpn6eHLMOzMun2UUqcnSI337gr9g3bZR/I aria-release-backup
