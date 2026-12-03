@@ -7,3 +7,4 @@
 *.m4a binary
 *.ogg binary
 *.opus binary
+crates/aria-update/tests/fixtures/sshsig/* -text

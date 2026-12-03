@@ -6,6 +6,9 @@
 
 mod client;
 mod release;
+mod signature;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 pub use client::Client;
 pub use release::{
@@ -13,6 +16,10 @@ pub use release::{
     sha256_file, sha256_for,
 };
 pub use semver::Version;
+pub use signature::{
+    NAMESPACE, ReleaseKey, SIG_CAP, SignatureError, parse_allowed_signers, release_keys,
+    verify_sums,
+};
 
 /// Where Aria asks for releases. Tests point them at a local fake.
 #[derive(Clone, Debug, PartialEq, Eq)]
