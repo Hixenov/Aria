@@ -18,7 +18,7 @@ Aria never decodes Spotify audio itself: Spotify support means your Spotify libr
 control of your Spotify devices, and playback in Spotify's own Web Playback SDK in a browser
 window Aria opens, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
 
-## Status: version 0.6.3
+## Status: version 0.6.4
 
 Every feature below is checked by automated tests on Windows, macOS and Linux in CI. Many have
 not yet been tried by hand on a real desktop; the checks still to do are in
@@ -60,10 +60,13 @@ From the [latest release](https://github.com/Hixenov/Aria/releases/latest):
 |--------|------|-|
 | Windows 10/11 x64 | `Aria-<version>-setup.exe` | Installer, per user, no administrator rights. Adds Aria to "Open with" for audio files. |
 | Windows 10/11 x64 | `aria.exe` | Portable: run it from any folder. |
-| macOS 11 or later, Apple silicon | `Aria-<version>-macos-arm64.zip` | `Aria.app`. Unpack it and move it to Applications. |
-| Linux x86_64 | `Aria-<version>-linux-x86_64.tar.gz` | The `aria` program, with a desktop entry and the icon. |
+| macOS 11 or later, Apple silicon | `Aria-<version>-macos-arm64.dmg` | Open it and drag Aria to Applications. |
+| Debian 12, Ubuntu 22.04 or later, x86_64 | `Aria-<version>-linux-x86_64.deb` | `sudo apt install ./Aria-<version>-linux-x86_64.deb` |
+| Other Linux x86_64 | `Aria-<version>-linux-x86_64.tar.gz` | Unpack it and run `./install.sh`: for you alone, no administrator rights. |
 
-None of the files is signed. On Windows, SmartScreen may warn on the first launch. On macOS, Gatekeeper refuses an app that is not signed: open it once with Control-click, Open, or run `xattr -dr com.apple.quarantine /Applications/Aria.app`. On Linux, Aria needs the usual desktop libraries (X11 or Wayland, OpenGL, ALSA); unpack the archive and run `./aria`, or copy `aria` to `~/.local/bin`, `aria.desktop` to `~/.local/share/applications` and `aria.png` to `~/.local/share/icons/hicolor/256x256/apps`.
+None of the programs has a code signature from Microsoft or Apple. On Windows, SmartScreen may warn on the first launch. On macOS, Gatekeeper refuses Aria the first time: try to open it once, then click Open Anyway in System Settings, Privacy & Security (on macOS 14 and earlier, Control-click, Open works too), or run `xattr -dr com.apple.quarantine /Applications/Aria.app`.
+
+On Linux, `sudo apt remove aria-player` removes the `.deb`, and `./install.sh --uninstall` what `install.sh` installed (`~/.local/bin/aria`, its menu entry and its icon); settings and the library stay. Use one of the two, not both. The archive needs the usual desktop libraries (glibc 2.35 or later, X11 or Wayland, OpenGL, ALSA), and its `./aria` also runs without installing. Each release installs and starts the `.deb` on Debian 12 and 13 and Ubuntu 22.04 and 24.04, the archive on Ubuntu 22.04, and the `.dmg` on macOS, before they are attached; on Linux under X11, not Wayland.
 
 `SHA256SUMS.txt` in each release has the checksums of all the files, and from 0.6.1 on `SHA256SUMS.txt.sig` is its signature by the project's release key. [docs/signing.md](docs/signing.md) shows how to check both by hand.
 
@@ -159,9 +162,9 @@ cargo build --release --locked -p aria-app
 ISCC.exe /DAppVersion=<version> packaging\windows\aria.iss
 ```
 
-It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.6.3). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.6.4). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
 
-The macOS and Linux files of a release are built by `.github/workflows/release.yml` when the release is published.
+The macOS and Linux files of a release are built and tested by `.github/workflows/packages.yml`, and attached by `release.yml` when the release is published.
 
 ## Configuration and data
 

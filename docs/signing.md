@@ -17,7 +17,7 @@ passphrase. They never go to GitHub, into this repository, or into a build.
   checksums strictly and takes them only if they list exactly one installer, the one of the
   release it is looking at, so a signed file cannot be reused for another release.
 - This holds as long as the owner signs only what they checked: `sign-release.ps1` refuses
-  checksums that list anything but the release's four files, and Windows files that differ from
+  checksums that list anything but the release's five files, and Windows files that differ from
   the local build.
 - The macOS and Linux files are signed as the release workflow built them: the owner has no
   build of their own to compare them with. Their signature shows they have not changed since
@@ -76,8 +76,8 @@ After the release workflow has attached `SHA256SUMS.txt`, with the key at hand:
 .\packaging\signing\sign-release.ps1 -Tag vX.Y.Z -Key <path to aria-release-primary>
 ```
 
-The script downloads `SHA256SUMS.txt` and checks that it lists exactly the release's four files
-(installer, `aria.exe`, macOS zip, Linux archive), each once, as `sha256sum` writes them. It
+The script downloads `SHA256SUMS.txt` and checks that it lists exactly the release's five files
+(installer, `aria.exe`, macOS `.dmg`, Linux `.deb` and archive), each once, as `sha256sum` writes them. It
 checks the installer and `aria.exe` of the local Windows build (`~\.aria-build\installer-X.Y.Z`,
 or `-Built <folder>`) against it, and stops on any difference. It uses Windows' own
 `ssh-keygen`, else Git for Windows', else the one on PATH (or `-KeyGen <path>`). It

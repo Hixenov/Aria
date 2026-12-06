@@ -5,6 +5,24 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-06 (installers for macOS and Linux)
+
+Every macOS and Linux file is now installed on a clean system and started there before it is attached to a release. Not yet tried by hand; see `docs/testing/0.6.4-manual-check.md`.
+
+### Added
+
+- **A `.deb` package** for Debian 12, Ubuntu 22.04 and later (x86_64): `sudo apt install ./Aria-0.6.4-linux-x86_64.deb`, and `sudo apt remove aria-player` to remove it.
+- **`install.sh` in the Linux archive** installs Aria for you alone, without administrator rights, and adds it to the applications menu; `./install.sh --uninstall` removes it. It never replaces another program called `aria`.
+
+### Changed
+
+- **macOS: a `.dmg` instead of a zip.** Open it and drag Aria to Applications.
+
+### Fixed
+
+- On Linux, Aria's menu entry now names its window's class (`Aria`, not `aria`), so the desktop can match the window to the entry and its icon.
+- The guide and the README now say how to allow Aria on macOS 15 and later, where Control-click, Open no longer works.
+
 ## [0.6.3] - 2026-12-06 (user guide in Russian)
 
 Checked with automated tests only; see `docs/testing/0.6.3-manual-check.md`.

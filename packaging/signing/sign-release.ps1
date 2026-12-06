@@ -5,7 +5,7 @@ Signs a release's SHA256SUMS.txt with your Aria release key and attaches SHA256S
 .DESCRIPTION
 Run this yourself after the release workflow has attached SHA256SUMS.txt. It:
   1. downloads SHA256SUMS.txt of the release;
-  2. checks that it lists exactly this release's four files, each once, in sha256sum's plain
+  2. checks that it lists exactly this release's five files, each once, in sha256sum's plain
      form (an extra line could be a file someone slipped in), and that the installer and
      aria.exe of your local Windows build (-Built) match it; it stops on anything else;
   3. shows the whole file;
@@ -121,7 +121,9 @@ try {
         if (-not $seen.Add($name)) { Stop-Signing "$name is listed twice." }
         $listed[$name] = $Matches[1]
     }
-    $expected = @("Aria-$Version-setup.exe", 'aria.exe', "Aria-$Version-macos-arm64.zip", "Aria-$Version-linux-x86_64.tar.gz")
+    # (Since 0.6.4; to sign an older release, use the script at its tag.)
+    $expected = @("Aria-$Version-setup.exe", 'aria.exe', "Aria-$Version-macos-arm64.dmg",
+        "Aria-$Version-linux-x86_64.deb", "Aria-$Version-linux-x86_64.tar.gz")
     foreach ($name in $listed.Keys) {
         if ($expected -cnotcontains $name) { Stop-Signing "the checksums list $name, which is not one of this release's files." }
     }

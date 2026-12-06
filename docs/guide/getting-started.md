@@ -8,13 +8,21 @@ Download Aria from the [latest release](https://github.com/Hixenov/Aria/releases
 |--------|------|------------|
 | Windows 10 or 11 | `Aria-<version>-setup.exe` | Run it. It installs Aria for you alone, with no administrator rights, adds it to the Start menu and to "Open with" for audio files. |
 | Windows 10 or 11 | `aria.exe` | The portable Aria: put it in any folder and run it. It never installs updates itself. |
-| macOS 11 or later, Apple silicon | `Aria-<version>-macos-arm64.zip` | Unpack it and move `Aria.app` to Applications. The first time, open it with Control-click, Open. |
-| Linux x86_64 | `Aria-<version>-linux-x86_64.tar.gz` | Unpack it and run `./aria`. |
+| macOS 11 or later, Apple silicon | `Aria-<version>-macos-arm64.dmg` | Open it and drag Aria to Applications. The first start needs your permission, below. |
+| Debian 12, Ubuntu 22.04 or later | `Aria-<version>-linux-x86_64.deb` | In its folder, run `sudo apt install ./Aria-<version>-linux-x86_64.deb`. |
+| Other Linux, x86_64 | `Aria-<version>-linux-x86_64.tar.gz` | Unpack it and run `./install.sh`. It installs Aria for you alone, without administrator rights, and adds it to the applications menu. |
 
-The files have no code signature from Microsoft or Apple, so Windows SmartScreen may warn on
-the first start ("More info", "Run anyway"), and macOS refuses the app until you open it with
-Control-click, Open. The [README](../../README.md#download) has the details, including how to
-add Aria to the Linux application menu.
+The files have no code signature from Microsoft or Apple, so the system asks before the first
+start:
+
+- **Windows:** SmartScreen may warn. Click "More info", "Run anyway".
+- **macOS:** it refuses to open Aria. Try once, then open System Settings, Privacy & Security,
+  and click "Open Anyway". On macOS 14 and earlier, Control-click, Open works too.
+
+To remove Aria: on Windows, in the system's list of installed apps; on macOS, move it from
+Applications to the Trash; on Debian and Ubuntu, `sudo apt remove aria-player`; on other Linux
+systems, `./install.sh --uninstall` from the unpacked folder. Your music, settings and library
+stay. The [README](../../README.md#download) has more details.
 
 ## The first start
 
