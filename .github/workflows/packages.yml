@@ -1,0 +1,137 @@
+# Builds Aria's macOS and Linux files, installs each on a clean system and starts Aria there. The
+# files are kept as the run's artifacts; release.yml calls this and attaches them to a release.
+name: Packages
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The release's tag (0.6.4 or later)"
+        type: string
+        required: true
+  workflow_dispatch:
+  push:
+    paths:
+      - "packaging/linux/**"
+      - "packaging/macos/**"
+      - ".github/workflows/packages.yml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  macos:
+    name: macOS (Apple silicon)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          [ -z "$TAG" ] || [ "$TAG" = "v$version" ]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      # Keep `toolchain` in sync with rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - name: Test
+        run: cargo test --release --workspace --locked
+      - name: Build
+        run: cargo build --release --locked -p aria-app
+      - name: Package
+        run: packaging/macos/make-dmg.sh "$VERSION" target/release/aria dist
+      - name: Install and start
+        timeout-minutes: 5
+        run: packaging/macos/test-dmg.sh "$VERSION" "dist/Aria-$VERSION-macos-arm64.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux (x86_64)
+    # The oldest supported Ubuntu, so that the build runs on systems with an older glibc too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          [ -z "$TAG" ] || [ "$TAG" = "v$version" ]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      # Keep `toolchain` in sync with rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - name: Install Linux dev packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgl1-mesa-dev libasound2-dev libdbus-1-dev pkg-config
+      - name: Test
+        run: cargo test --release --workspace --locked
+      - name: Build
+        run: cargo build --release --locked -p aria-app
+      - name: Package
+        run: packaging/linux/make-packages.sh "$VERSION" target/release/aria dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: dist/*
+          if-no-files-found: error
+
+  archive:
+    name: install.sh
+    needs: linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-linux
+          path: dist
+      - name: Install, start and remove
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb x11-utils desktop-file-utils shellcheck libegl1 libgl1 libasound2 libxcursor1 libxi6 libxkbcommon-x11-0
+          shellcheck packaging/linux/*.sh packaging/macos/*.sh
+          xvfb-run -a -s "-screen 0 1280x800x24" packaging/linux/test-archive.sh dist/*.tar.gz
+
+  deb:
+    name: .deb (${{ matrix.image }})
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-linux
+          path: dist
+      - name: Install, start and remove
+        # The display is outside the container, so nothing in it hides a missing dependency.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          Xvfb :99 -ac -screen 0 1280x800x24 &
+          chmod 755 dist && chmod 644 dist/*
+          docker run --rm --init --ipc=host -e DISPLAY=:99 -v /tmp/.X11-unix:/tmp/.X11-unix \
+            -v "$PWD/packaging/linux:/tests:ro" -v "$PWD/dist:/dist:ro" "${{ matrix.image }}" \
+            sh -c '/tests/test-deb.sh /dist/*.deb'
