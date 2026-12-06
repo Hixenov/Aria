@@ -302,4 +302,9 @@ Before 0.2.3 Aria never opened a microphone. Since 0.2.3 it can, and only like t
 - Nothing about sounds or hotkeys is sent anywhere.
 - Since 0.2.2 `library.db` also holds each track's bit depth, read from your audio files.
 
+## The user guide (since 0.6.2)
+
+Settings, About has a link to the user guide of the installed version, on github.com. Aria makes
+no request to it; clicking it opens your web browser, and GitHub sees what it sees of any visit.
+
 This document is extended in each phase that changes what Aria stores or sends.

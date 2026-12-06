@@ -277,6 +277,7 @@ settings-about = О программе
 settings-version = Версия
 settings-license = Лицензия
 settings-third-party = Лицензии сторонних компонентов перечислены в файле THIRD_PARTY_NOTICES.md
+settings-guide = Руководство пользователя
 
 ## Notices (toasts)
 

@@ -273,6 +273,7 @@ settings-about = About
 settings-version = Version
 settings-license = License
 settings-third-party = Third-party licenses are listed in THIRD_PARTY_NOTICES.md
+settings-guide = User guide
 
 ## Notices (toasts)
 

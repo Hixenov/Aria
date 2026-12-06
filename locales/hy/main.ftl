@@ -275,6 +275,7 @@ settings-about = Ծրագրի մասին
 settings-version = Տարբերակ
 settings-license = Լիցենզիա
 settings-third-party = Երրորդ կողմի բաղադրիչների լիցենզիաները նշված են THIRD_PARTY_NOTICES.md ֆայլում
+settings-guide = Օգտագործողի ուղեցույց
 
 ## Notices (toasts)
 

@@ -37,6 +37,13 @@ use crate::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Aria's license, from its manifest: the SPDX expression `MIT OR Apache-2.0`.
 const LICENSE: &str = env!("CARGO_PKG_LICENSE");
+/// The user guide of this version (since 0.6.2): the guide as it was at this version's tag, so
+/// it describes the Aria that is installed.
+const GUIDE_URL: &str = concat!(
+    "https://github.com/Hixenov/Aria/blob/v",
+    env!("CARGO_PKG_VERSION"),
+    "/docs/guide/README.md"
+);
 
 /// Widest the cards get, so a row stays easy to scan in a wide window.
 const MAX_WIDTH: f32 = 640.0;
@@ -430,7 +437,7 @@ fn updates(ui: &mut Ui, ctx: &mut PageCtx<'_>, s: &mut Settings) {
     });
 }
 
-/// Version, license and third-party notices.
+/// Version, license, the user guide and third-party notices.
 fn about(ui: &mut Ui, tr: &Localizer, p: &Palette) {
     group(ui, p, &tr.tr("settings-about"), |ui| {
         for (key, value) in [("settings-version", VERSION), ("settings-license", LICENSE)] {
@@ -440,6 +447,8 @@ fn about(ui: &mut Ui, tr: &Localizer, p: &Palette) {
             });
             divider(ui);
         }
+        ui.add_space(SPACE[2]);
+        ui.hyperlink_to(tr.tr("settings-guide"), GUIDE_URL);
         ui.add_space(SPACE[2]);
         caption(ui, p, &tr.tr("settings-third-party"), TextStyle::Body);
     });
@@ -808,6 +817,35 @@ mod tests {
     fn page_by_category() -> egui_kittest::Harness<'static, World> {
         let world = World::new(Collections::default(), LibraryView::default());
         crate::ui::pages::test_support::harness_by_category(world, |ui, world| world.page(ui, show))
+    }
+
+    #[test]
+    fn the_guide_link_opens_this_versions_guide() {
+        let version = env!("CARGO_PKG_VERSION");
+        assert_eq!(
+            GUIDE_URL,
+            format!("https://github.com/Hixenov/Aria/blob/v{version}/docs/guide/README.md")
+        );
+        let guide =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/README.md");
+        assert!(
+            guide.is_file(),
+            "the guide the link opens is in the repository"
+        );
+    }
+
+    #[test]
+    fn about_links_the_user_guide() {
+        let mut harness = page_by_category();
+        let about = harness.state().english("settings-cat-about");
+        harness.get_by_role_and_label(Role::Button, &about).click();
+        harness.run();
+        let guide = harness.state().english("settings-guide");
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Link, &guide)
+                .is_some()
+        );
     }
 
     #[test]

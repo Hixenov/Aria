@@ -414,6 +414,7 @@ mod tests {
         "settings-version",
         "settings-license",
         "settings-third-party",
+        "settings-guide",
         "notice-settings-recovered",
         "notice-settings-readonly",
         "notice-settings-save-failed",

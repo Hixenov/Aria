@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-06 (user guide)
+
+The first update that an installed Aria (0.6.1) checks against a signed release. Checked with automated tests only; see `docs/testing/0.6.2-manual-check.md`.
+
+### Added
+
+- **A user guide**, in `docs/guide/`: one page for each thing you do with Aria, from installing it and adding your music to Spotify, the soundboard in a voice chat, updates and backups, and what to do when something doesn't work. Every control is named as Aria names it in English. Settings, About links to the guide of the installed version.
+
 ## [0.6.1] - 2026-12-03 (signed updates)
 
 Checked with automated tests only; the signature of this release is checked with `ssh-keygen -Y verify` once the owner has signed it. See `docs/testing/0.6.1-manual-check.md`.
