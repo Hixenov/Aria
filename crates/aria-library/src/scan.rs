@@ -595,13 +595,13 @@ impl Library {
                             break 'walk;
                         }
                         changed.extend(look_at(&entry.path, &existing, run));
-                        if changed.len() >= READ_ROUND {
+                        run.files_since_call += 1;
+                        let due = tick_due(run.files_since_call, run.last_call.elapsed());
+                        // A call counts every file before it, so those are read first.
+                        if due || changed.len() >= READ_ROUND {
                             read_changed(folder.id, &mut changed, &mut dir_art, run);
                         }
-                        run.files_since_call += 1;
-                        if run.queued() >= BATCH_SIZE
-                            || tick_due(run.files_since_call, run.last_call.elapsed())
-                        {
+                        if due || run.queued() >= BATCH_SIZE {
                             self.flush(run, on_batch, true)?;
                         }
                     }

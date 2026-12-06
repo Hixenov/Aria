@@ -39,12 +39,21 @@ for _ in $(seq 60); do
   if grep -rqs first_frame "$work/home"; then
     sleep 3
     kill -0 "$pid"
-    grep -rhs first_frame "$work/home" | head -n 1
+    grep -rhs "startup stage" "$work/home"
     sleep 7
     before="$(used)"
     sleep 20
     idle=$(($(used) - before))
     echo "Idle for 20 s: $((idle * 10)) ms of processor time, $(ps -o rss= -p "$pid") KB of memory"
+    # Once more: the first start also waits for macOS to check the new program.
+    kill "$pid"
+    sleep 3
+    HOME="$work/home" "$work/Aria.app/Contents/MacOS/aria" > "$work/output" 2>&1 &
+    pid=$!
+    sleep 10
+    kill -0 "$pid"
+    echo "The second start:"
+    grep -rhs first_frame "$work/home" | tail -n 1
     if [ "$idle" -gt 100 ]; then
       echo "Aria does not rest while nothing plays"
       exit 1

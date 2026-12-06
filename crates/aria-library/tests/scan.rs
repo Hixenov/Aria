@@ -359,13 +359,15 @@ fn cancel_keeps_finished_work_and_deletes_nothing() {
     let cancel = AtomicBool::new(false);
     let mut first = None;
     let s = ok(env.lib.scan(&cancel, &mut |_, p| {
-        first.get_or_insert(p.changed);
-        cancel.store(true, Ordering::Relaxed);
+        // On a slow machine a call can come before the new files are reached.
+        if p.changed > 0 {
+            first.get_or_insert(p.changed);
+            cancel.store(true, Ordering::Relaxed);
+        }
     }));
     let Some(first) = first else {
-        panic!("on_batch never ran");
+        panic!("on_batch never ran with a new file");
     };
-    assert!(first > 0);
     assert!(s.cancelled);
     assert_eq!(s.removed, 0);
     // Everything up to the first callback was committed; the vanished file was not deleted.
