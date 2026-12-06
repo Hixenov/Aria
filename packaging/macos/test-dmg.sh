@@ -12,8 +12,7 @@ pid=""
 mounted=""
 # The processor time Aria has used, in hundredths of a second (ps says minutes:seconds.hundredths).
 used() {
-  ps -o time= -p "$pid" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%d
-", s * 100 + 0.5 }'
+  ps -o time= -p "$pid" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; print int(s * 100 + 0.5) }'
 }
 cleanup() {
   if [ -n "$pid" ]; then kill "$pid" 2> /dev/null || true; fi
