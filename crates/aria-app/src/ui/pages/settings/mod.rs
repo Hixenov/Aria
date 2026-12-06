@@ -39,11 +39,20 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LICENSE: &str = env!("CARGO_PKG_LICENSE");
 /// The user guide of this version (since 0.6.2): the guide as it was at this version's tag, so
 /// it describes the Aria that is installed.
-const GUIDE_URL: &str = concat!(
+const GUIDE_BASE: &str = concat!(
     "https://github.com/Hixenov/Aria/blob/v",
     env!("CARGO_PKG_VERSION"),
-    "/docs/guide/README.md"
+    "/docs/guide/"
 );
+
+/// The guide's index in `language` where there is a translation (Russian, since 0.6.3), and the
+/// English one otherwise.
+fn guide_url(language: Language) -> String {
+    match language {
+        Language::Ru => format!("{GUIDE_BASE}ru/README.md"),
+        Language::En | Language::Hy => format!("{GUIDE_BASE}README.md"),
+    }
+}
 
 /// Widest the cards get, so a row stays easy to scan in a wide window.
 const MAX_WIDTH: f32 = 640.0;
@@ -448,7 +457,7 @@ fn about(ui: &mut Ui, tr: &Localizer, p: &Palette) {
             divider(ui);
         }
         ui.add_space(SPACE[2]);
-        ui.hyperlink_to(tr.tr("settings-guide"), GUIDE_URL);
+        ui.hyperlink_to(tr.tr("settings-guide"), guide_url(tr.language()));
         ui.add_space(SPACE[2]);
         caption(ui, p, &tr.tr("settings-third-party"), TextStyle::Body);
     });
@@ -822,16 +831,21 @@ mod tests {
     #[test]
     fn the_guide_link_opens_this_versions_guide() {
         let version = env!("CARGO_PKG_VERSION");
-        assert_eq!(
-            GUIDE_URL,
-            format!("https://github.com/Hixenov/Aria/blob/v{version}/docs/guide/README.md")
-        );
-        let guide =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/README.md");
-        assert!(
-            guide.is_file(),
-            "the guide the link opens is in the repository"
-        );
+        let base = format!("https://github.com/Hixenov/Aria/blob/v{version}/");
+        for (language, page) in [
+            (Language::En, "docs/guide/README.md"),
+            (Language::Ru, "docs/guide/ru/README.md"),
+            (Language::Hy, "docs/guide/README.md"),
+        ] {
+            assert_eq!(guide_url(language), format!("{base}{page}"), "{language:?}");
+            let guide = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(page);
+            assert!(
+                guide.is_file(),
+                "the guide the link opens is in the repository: {page}"
+            );
+        }
     }
 
     #[test]

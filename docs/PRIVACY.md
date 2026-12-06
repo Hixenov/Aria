@@ -304,7 +304,8 @@ Before 0.2.3 Aria never opened a microphone. Since 0.2.3 it can, and only like t
 
 ## The user guide (since 0.6.2)
 
-Settings, About has a link to the user guide of the installed version, on github.com. Aria makes
+Settings, About has a link to the user guide of the installed version, on github.com (in Russian
+when Aria is in Russian, since 0.6.3). Aria makes
 no request to it; clicking it opens your web browser, and GitHub sees what it sees of any visit.
 
 This document is extended in each phase that changes what Aria stores or sends.

@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-06 (user guide in Russian)
+
+Checked with automated tests only; see `docs/testing/0.6.3-manual-check.md`.
+
+### Added
+
+- **The user guide in Russian**, in `docs/guide/ru/`: every page of the English guide, with every control named as the Russian Aria names it. With Aria in Russian, Settings, About opens the Russian guide; in English and Armenian, the English one. The two guides link to each other, and an automated test now also checks that every link between the pages points at a heading that is there.
+
 ## [0.6.2] - 2026-12-06 (user guide)
 
 The first update that an installed Aria (0.6.1) checks against a signed release. Checked with automated tests only; see `docs/testing/0.6.2-manual-check.md`.

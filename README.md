@@ -18,13 +18,13 @@ Aria never decodes Spotify audio itself: Spotify support means your Spotify libr
 control of your Spotify devices, and playback in Spotify's own Web Playback SDK in a browser
 window Aria opens, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
 
-## Status: version 0.6.2
+## Status: version 0.6.3
 
 Every feature below is checked by automated tests on Windows, macOS and Linux in CI. Many have
 not yet been tried by hand on a real desktop; the checks still to do are in
 [docs/testing](docs/testing).
 
-How to use it is in the [user guide](docs/guide/README.md). What Aria does now:
+How to use it is in the [user guide](docs/guide/README.md) ([на русском](docs/guide/ru/README.md)). What Aria does now:
 
 - **Local library.** Add, remove and rescan music folders. A background scan builds the library (SQLite) and reads tags and embedded artwork; Aria never writes to or deletes your audio files. Folders are watched, so music copied into them shows up by itself (Settings, Library). Local Music has Tracks, Albums and Artists tabs, search, sorting, a Quality column with Lossless and Hi-Res badges, and a "Lossless only" filter.
 - **Playback.** Aria's own audio engine (Symphonia decoding, rubato resampling, CPAL output): gapless transitions, seek, volume and mute, output device choice, recovery when a device disappears, and optional exclusive output on Windows (below). Volume levelling by ReplayGain tags, by track or by album (Settings, Playback). A crossfade of up to 12 seconds between tracks (since 0.5.8, off by default). A sleep timer in the player bar: 15 minutes to an hour and a half, or after this track; the music fades out and pauses.
@@ -159,7 +159,7 @@ cargo build --release --locked -p aria-app
 ISCC.exe /DAppVersion=<version> packaging\windows\aria.iss
 ```
 
-It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.6.2). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.6.3). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
 
 The macOS and Linux files of a release are built by `.github/workflows/release.yml` when the release is published.
 

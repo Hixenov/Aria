@@ -2,7 +2,8 @@
 
 Aria is a music player for your own music files, with your Spotify library beside them. This
 guide shows how to use it, one task at a time. Controls are named as Aria names them in
-English; in Russian or Armenian, look for the same place on the screen.
+English; in Armenian, look for the same place on the screen.
+[Русская версия](ru/README.md) (Russian, with the controls named as Aria names them in Russian).
 
 1. [Getting started](getting-started.md): install Aria, add your music, find your way around
    the window, keyboard shortcuts.
