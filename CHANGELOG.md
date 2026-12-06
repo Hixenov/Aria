@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-06 (performance)
+
+Everything was measured again, with a library of 50,000 tracks; the numbers are in the README. Checked with automated tests only.
+
+### Changed
+
+- **New music is read about three times faster where opening a file is slow**, as when an antivirus checks each new file first: Aria now reads the tags of four files at a time. 10,000 new files took 24 s instead of 75 s on a computer where the antivirus takes 7 ms for each.
+
+### Added
+
+- Automated checks that Aria draws nothing by itself while nothing plays, on every page for your own music, in Settings and in full screen, and that the built macOS and Linux programs then use next to no processor time.
+
 ## [0.6.4] - 2026-12-06 (installers for macOS and Linux)
 
 Every macOS and Linux file is now installed on a clean system and started there before it is attached to a release. Not yet tried by hand; see `docs/testing/0.6.4-manual-check.md`.

@@ -10,7 +10,8 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::params;
@@ -116,6 +117,16 @@ struct Pending {
     mtime: i64,
     tags: TrackTags,
     artwork: Option<ArtworkId>,
+}
+
+/// A new or changed file whose tags are to be read.
+struct Changed {
+    path: PathBuf,
+    disk_path: Vec<u8>,
+    /// The stored row, if there is one.
+    id: Option<i64>,
+    size: i64,
+    mtime: Option<i64>,
 }
 
 /// The directories that listed successfully, with the names found in each. Directories and names
@@ -269,6 +280,56 @@ fn shared_dir_art(slot: &mut Option<Art>, cache: &ArtworkCache, file: &Path) -> 
         .clone()
 }
 
+/// How many files are read at the same time. Opening a file can be slow without keeping the
+/// processor busy: an antivirus checks it first, or it is on another computer.
+const READERS: usize = 4;
+/// The most files read before their rows are made. Their pictures are held until then.
+const READ_ROUND: usize = 8;
+
+/// Reads the tags of `files`, [`READERS`] at a time, in the order of `files`. Once `cancel` is
+/// set no further file is read, and those left have `None`.
+fn read_all(
+    files: &[Changed],
+    cancel: &AtomicBool,
+) -> Vec<Option<Result<TrackTags, LibraryError>>> {
+    let next = AtomicUsize::new(0);
+    let read = || {
+        let mut done = Vec::new();
+        while !cancel.load(Ordering::Relaxed)
+            && let Some((i, file)) = {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                files.get(i).map(|file| (i, file))
+            }
+        {
+            done.push((i, read_tags(&file.path)));
+        }
+        done
+    };
+    let mut results: Vec<_> = files.iter().map(|_| None).collect();
+    thread::scope(|scope| {
+        // This thread reads too, so one that cannot be started only makes it slower.
+        let helpers: Vec<_> = (1..READERS.min(files.len()))
+            .filter_map(|_| {
+                thread::Builder::new()
+                    .name("aria-tags".to_owned())
+                    .spawn_scoped(scope, read)
+                    .ok()
+            })
+            .collect();
+        let mut done = read();
+        for helper in helpers {
+            match helper.join() {
+                Ok(more) => done.extend(more),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        for (i, result) in done {
+            results[i] = Some(result);
+        }
+    });
+    results
+}
+
 /// How often `on_batch` is called when nothing is being written.
 const TICK: Duration = Duration::from_millis(250);
 
@@ -299,6 +360,90 @@ impl Run<'_> {
 
     fn queued(&self) -> usize {
         self.pending.len() + self.respelled.len()
+    }
+}
+
+/// Looks at one audio file. Returns it when it is new or changed, so its tags are to be read.
+fn look_at(
+    path: &Path,
+    existing: &HashMap<Vec<u8>, Existing>,
+    run: &mut Run<'_>,
+) -> Option<Changed> {
+    run.progress.seen += 1;
+    let Ok(meta) = fs::metadata(path) else {
+        tracing::debug!(path = %path.display(), "file could not be inspected");
+        run.summary.skipped += 1;
+        return None;
+    };
+    let size = i64::try_from(meta.len()).unwrap_or(i64::MAX);
+    let mtime = meta.modified().ok().and_then(mtime_key);
+    let disk_path = encode_path(path);
+    let stored = existing.get(&path_key(path));
+    if let (Some(row), Some(m)) = (stored, mtime)
+        && row.size == size
+        && row.mtime == m
+    {
+        if row.path != disk_path {
+            run.respelled.push((row.id, disk_path));
+        }
+        return None;
+    }
+    Some(Changed {
+        path: path.to_owned(),
+        disk_path,
+        id: stored.map(|row| row.id),
+        size,
+        mtime,
+    })
+}
+
+/// Reads the tags of `changed`, files of one directory, and queues their rows in order.
+fn read_changed(
+    folder: FolderId,
+    changed: &mut Vec<Changed>,
+    dir_art: &mut Option<Art>,
+    run: &mut Run<'_>,
+) {
+    let results = read_all(changed, run.cancel);
+    for (file, result) in changed.drain(..).zip(results) {
+        let mut tags = match result {
+            Some(Ok(tags)) => tags,
+            Some(Err(e)) => {
+                // The stored row, if any, keeps its old size and mtime, so the next scan retries.
+                tracing::debug!(path = %file.path.display(), error = %e, "file could not be read");
+                run.summary.skipped += 1;
+                continue;
+            }
+            // Cancelled: the next scan reads it.
+            None => continue,
+        };
+        let art = match tags.picture.take() {
+            Some(bytes) => match store_art(&run.cache, &bytes) {
+                Art::Absent => shared_dir_art(dir_art, &run.cache, &file.path),
+                other => other,
+            },
+            None => shared_dir_art(dir_art, &run.cache, &file.path),
+        };
+        let (artwork, size) = match art {
+            Art::Found(id) => (Some(id), file.size),
+            Art::Absent => (None, file.size),
+            Art::Failed => (None, -1),
+        };
+        if file.id.is_some() {
+            run.summary.updated += 1;
+        } else {
+            run.summary.added += 1;
+        }
+        run.progress.changed += 1;
+        run.pending.push(Pending {
+            folder,
+            id: file.id,
+            path: file.disk_path,
+            size,
+            mtime: file.mtime.unwrap_or(0),
+            tags,
+            artwork,
+        });
     }
 }
 
@@ -440,6 +585,7 @@ impl Library {
             }
 
             let mut dir_art: Option<Art> = None;
+            let mut changed = Vec::new();
             for entry in &listed.entries {
                 let supported_file = matches!(entry.kind, Kind::File) && is_supported(&entry.name);
                 match entry.kind {
@@ -448,7 +594,10 @@ impl Library {
                         if run.cancelled() {
                             break 'walk;
                         }
-                        self.scan_file(folder.id, &entry.path, &existing, &mut dir_art, run)?;
+                        changed.extend(look_at(&entry.path, &existing, run));
+                        if changed.len() >= READ_ROUND {
+                            read_changed(folder.id, &mut changed, &mut dir_art, run);
+                        }
                         run.files_since_call += 1;
                         if run.queued() >= BATCH_SIZE
                             || tick_due(run.files_since_call, run.last_call.elapsed())
@@ -464,9 +613,11 @@ impl Library {
                     }
                 }
             }
+            read_changed(folder.id, &mut changed, &mut dir_art, run);
             listings.record(&dir, &listed);
             run.files_since_call += 1;
-            if tick_due(run.files_since_call, run.last_call.elapsed()) {
+            if run.queued() >= BATCH_SIZE || tick_due(run.files_since_call, run.last_call.elapsed())
+            {
                 self.flush(run, on_batch, true)?;
             }
         }
@@ -514,73 +665,6 @@ impl Library {
         run.summary.removed += run.gone.len() as u64;
         run.gone.clear();
         on_batch(self, run.progress);
-        Ok(())
-    }
-
-    /// Looks at one audio file and queues its row when it is new or changed.
-    fn scan_file(
-        &mut self,
-        folder: FolderId,
-        path: &Path,
-        existing: &HashMap<Vec<u8>, Existing>,
-        dir_art: &mut Option<Art>,
-        run: &mut Run<'_>,
-    ) -> Result<(), LibraryError> {
-        run.progress.seen += 1;
-        let Ok(meta) = fs::metadata(path) else {
-            tracing::debug!(path = %path.display(), "file could not be inspected");
-            run.summary.skipped += 1;
-            return Ok(());
-        };
-        let size = i64::try_from(meta.len()).unwrap_or(i64::MAX);
-        let mtime = meta.modified().ok().and_then(mtime_key);
-        let disk_path = encode_path(path);
-        let stored = existing.get(&path_key(path));
-        if let (Some(row), Some(m)) = (stored, mtime)
-            && row.size == size
-            && row.mtime == m
-        {
-            if row.path != disk_path {
-                run.respelled.push((row.id, disk_path));
-            }
-            return Ok(());
-        }
-        let mut tags = match read_tags(path) {
-            Ok(tags) => tags,
-            Err(e) => {
-                // The stored row, if any, keeps its old size and mtime, so the next scan retries.
-                tracing::debug!(path = %path.display(), error = %e, "file could not be read");
-                run.summary.skipped += 1;
-                return Ok(());
-            }
-        };
-        let art = match tags.picture.take() {
-            Some(bytes) => match store_art(&run.cache, &bytes) {
-                Art::Absent => shared_dir_art(dir_art, &run.cache, path),
-                other => other,
-            },
-            None => shared_dir_art(dir_art, &run.cache, path),
-        };
-        let (artwork, size) = match art {
-            Art::Found(id) => (Some(id), size),
-            Art::Absent => (None, size),
-            Art::Failed => (None, -1),
-        };
-        if stored.is_some() {
-            run.summary.updated += 1;
-        } else {
-            run.summary.added += 1;
-        }
-        run.progress.changed += 1;
-        run.pending.push(Pending {
-            folder,
-            id: stored.map(|r| r.id),
-            path: disk_path,
-            size,
-            mtime: mtime.unwrap_or(0),
-            tags,
-            artwork,
-        });
         Ok(())
     }
 

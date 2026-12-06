@@ -578,6 +578,81 @@ fn synthetic_50k_library() {
     }
 }
 
+#[test]
+fn files_read_at_the_same_time_keep_their_own_tags() {
+    let mut env = Env::new();
+    // Untagged files, titled by their names, with tagged and unreadable ones between them.
+    for i in 0..50 {
+        match i % 10 {
+            3 => env.put("tagged.mp3", &format!("{i:02}.mp3")),
+            7 => {
+                let path = env.music().join(format!("{i:02}.flac"));
+                ok(fs::write(&path, "not music"));
+                path
+            }
+            _ => env.put("tone.flac", &format!("{i:02}.flac")),
+        };
+    }
+    env.add_music();
+    let s = env.scan();
+    assert_eq!((s.added, s.skipped), (45, 5));
+    for track in env.snap().tracks {
+        let stem = track.path.file_stem().map(|s| s.to_string_lossy());
+        let tagged = track.path.extension().is_some_and(|e| e == "mp3");
+        let expected = if tagged {
+            Some("Fixture Title".into())
+        } else {
+            stem
+        };
+        assert_eq!(Some(track.title.as_str()), expected.as_deref());
+    }
+}
+
+#[test]
+#[ignore = "performance check: cargo test --release -p aria-library --test scan -- --ignored --nocapture"]
+fn scanning_10k_files_and_again() {
+    let mut env = Env::new();
+    for i in 0..10_000 {
+        env.put(
+            "tagged.mp3",
+            &format!("artist {}/album {}/{i}.mp3", i / 200, i / 10),
+        );
+    }
+    env.add_music();
+    let start = std::time::Instant::now();
+    assert_eq!(env.scan().added, 10_000);
+    println!("first scan of 10000 files took {:?}", start.elapsed());
+    let start = std::time::Instant::now();
+    let again = env.scan();
+    let took = start.elapsed();
+    println!("scan of 10000 unchanged files took {took:?}");
+    assert_eq!((again.added, again.updated, again.removed), (0, 0, 0));
+    if !cfg!(debug_assertions) {
+        assert!(took < Duration::from_secs(5), "{took:?}");
+    }
+}
+
+#[test]
+#[ignore = "performance check: cargo test --release -p aria-library --test scan -- --ignored --nocapture"]
+fn saving_and_loading_a_shuffled_queue_of_50k() {
+    let mut env = Env::new();
+    let ids: Vec<TrackId> = (1..=50_000).map(TrackId).collect();
+    let record = QueueRecord {
+        context: ids.iter().rev().copied().collect(),
+        original: ids,
+        ..QueueRecord::default()
+    };
+    for round in ["first", "second"] {
+        let start = std::time::Instant::now();
+        ok(env.lib.save_queue(&record));
+        println!("{round} save of the queue took {:?}", start.elapsed());
+    }
+    let start = std::time::Instant::now();
+    let loaded = ok(env.lib.load_queue());
+    println!("loading the queue took {:?}", start.elapsed());
+    assert_eq!(loaded.map(|q| q.context.len()), Some(50_000));
+}
+
 // ---- Fix round 1 ----
 
 #[test]

@@ -18,7 +18,7 @@ Aria never decodes Spotify audio itself: Spotify support means your Spotify libr
 control of your Spotify devices, and playback in Spotify's own Web Playback SDK in a browser
 window Aria opens, as explained in the [roadmap](docs/ROADMAP.md#the-spotify-playback-limitation).
 
-## Status: version 0.6.4
+## Status: version 0.6.5
 
 Every feature below is checked by automated tests on Windows, macOS and Linux in CI. Many have
 not yet been tried by hand on a real desktop; the checks still to do are in
@@ -162,7 +162,7 @@ cargo build --release --locked -p aria-app
 ISCC.exe /DAppVersion=<version> packaging\windows\aria.iss
 ```
 
-It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.6.4). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+It writes `target\installer\Aria-<version>-setup.exe`, `<version>` being the workspace version in `Cargo.toml` (now 0.6.5). The installer is per-user (no administrator rights), installs into `%LOCALAPPDATA%\Programs\Aria`, and adds a Start-menu shortcut, "Open with" entries and an uninstaller. Uninstalling removes the program only; settings, the library database and logs stay (see [docs/PRIVACY.md](docs/PRIVACY.md)).
 
 The macOS and Linux files of a release are built and tested by `.github/workflows/packages.yml`, and attached by `release.yml` when the release is published.
 
@@ -172,17 +172,22 @@ The macOS and Linux files of a release are built and tested by `.github/workflow
 
 ## Performance
 
-Release build of 0.2.9 in development (`cb2e647`), portable mode, on one machine (Intel Core i3-1315U, Windows 11), with a generated library of 4,000 short WAV files (40 artists, 200 albums), measured 2026-11-20:
+Measured on one machine (Intel Core i3-1315U, Windows 11) with release builds of 0.6.5 in development, 2026-12-06, by the timing tests in `crates/*/tests` (`cargo test --release -- --ignored`), with a generated library of 50,000 tracks:
 
 | What | Result |
 |------|--------|
-| First frame, first launch (database created, folder added) | 196 ms |
-| First frame, later launches (3 launches) | 83-107 ms |
-| Scan of the 4,000 files, first launch | done 0.5 s after the first frame |
-| Working set after the scan / when idle | 103-115 MB (private 55 MB) |
-| CPU when idle (window open, nothing playing), 20-second windows | 0-0.31 % of one core |
-| Library snapshot of a synthetic 50,000-track database | 93 ms |
-| Favorites, playlists and recent plays for 50,000 tracks | 12-14 ms |
+| Making a frame, any page for your own music (a 60 Hz screen allows 16.7 ms) | 0.2-0.9 ms |
+| Opening Local Music, all 50,000 tracks sorted | 20-24 ms |
+| Reading the library of 50,000 tracks from the database | 84 ms |
+| Favorites, playlists and recent plays for 50,000 tracks | 14 ms |
+| Saving a shuffled queue of 50,000 tracks | 60-81 ms |
+| Scanning 10,000 unchanged files | 0.35 s |
+| Scanning 10,000 new files, each checked by the antivirus first | 24 s (75 s before 0.6.5) |
+| Decoding, resampling to 96 kHz and equalizing while music plays | 1.4-1.5 % of one core |
+
+A frame's time here is the processor's part, not the graphics card's. With nothing playing Aria draws no frames by itself.
+
+The whole program was last measured on that machine as 0.2.9 (2026-11-20), with 4,000 files: first frame after 83-107 ms (196 ms on the first launch), working set 103-115 MB, 0-0.31 % of one core when idle.
 
 These numbers come from one machine and are not a benchmark.
 

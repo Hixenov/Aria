@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Installs Aria from its .dmg into a temporary folder and starts it, with a home folder of its own.
+# With nothing playing it may then use at most 5 % of a processor core.
 # Usage, on a Mac: packaging/macos/test-dmg.sh <version> <dmg>
 set -euo pipefail
 
@@ -9,6 +10,11 @@ dmg="$2"
 work="$(mktemp -d)"
 pid=""
 mounted=""
+# The processor time Aria has used, in hundredths of a second (ps says minutes:seconds.hundredths).
+used() {
+  ps -o time= -p "$pid" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%d
+", s * 100 + 0.5 }'
+}
 cleanup() {
   if [ -n "$pid" ]; then kill "$pid" 2> /dev/null || true; fi
   if [ -n "$mounted" ]; then hdiutil detach "$work/mount" -force > /dev/null || true; fi
@@ -34,6 +40,16 @@ for _ in $(seq 60); do
   if grep -rqs first_frame "$work/home"; then
     sleep 3
     kill -0 "$pid"
+    grep -rhs first_frame "$work/home" | head -n 1
+    sleep 7
+    before="$(used)"
+    sleep 20
+    idle=$(($(used) - before))
+    echo "Idle for 20 s: $((idle * 10)) ms of processor time, $(ps -o rss= -p "$pid") KB of memory"
+    if [ "$idle" -gt 100 ]; then
+      echo "Aria does not rest while nothing plays"
+      exit 1
+    fi
     echo "OK: Aria $version from the .dmg showed its window"
     exit 0
   fi

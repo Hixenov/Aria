@@ -47,5 +47,5 @@ Aria opens, the one route Spotify allows for other apps.
 6. **Production release.** Full testing, performance profiling, security and dependency
    audits, cross-platform builds and installers, documentation, and the 1.0 release.
    0.6.0 is the security and robustness pass over every input from outside.
-   Signed updates came in 0.6.1, the user guide in 0.6.2 (in Russian in 0.6.3), and installers
-   for macOS and Linux in 0.6.4.
+   Signed updates came in 0.6.1, the user guide in 0.6.2 (in Russian in 0.6.3), installers for
+   macOS and Linux in 0.6.4, and performance profiling in 0.6.5.
