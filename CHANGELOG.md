@@ -17,6 +17,10 @@ Everything was measured again, with a library of 50,000 tracks; the numbers are 
 
 - Automated checks that Aria draws nothing by itself while nothing plays, on every page for your own music, in Settings and in full screen, and that the built macOS and Linux programs then use next to no processor time.
 
+### Fixed
+
+- While Aria reads new music, each progress update counts, and adds to your library, every file Aria has looked at before it. With the faster reading above, up to seven new files could otherwise wait for the next update.
+
 ## [0.6.4] - 2026-12-06 (installers for macOS and Linux)
 
 Every macOS and Linux file is now installed on a clean system and started there before it is attached to a release. Not yet tried by hand; see `docs/testing/0.6.4-manual-check.md`.
